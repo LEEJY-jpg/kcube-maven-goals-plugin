@@ -188,7 +188,11 @@ public final class MavenGoalsView extends ViewPart
 	{
 		List<Object> elements = new ArrayList<>(nodes);
 		if (favoritesExpanded)
+		{
 			elements.add(FavoriteNode.Folder.INSTANCE);
+			history.favorites().stream().map(GoalHistory::pomOf).distinct().map(FavoriteNode.Group::new)
+				.forEach(elements::add);
+		}
 		viewer.setExpandedElements(elements.toArray());
 	}
 
@@ -256,7 +260,11 @@ public final class MavenGoalsView extends ViewPart
 			public Object[] getChildren(Object parent)
 			{
 				if (parent == FavoriteNode.Folder.INSTANCE)
-					return history.favorites().stream().map(FavoriteNode::new).toArray();
+					return history.favorites().stream().map(GoalHistory::pomOf).distinct()
+						.map(FavoriteNode.Group::new).toArray();
+				if (parent instanceof FavoriteNode.Group group)
+					return history.favorites().stream().filter(e -> GoalHistory.pomOf(e).equals(group.pom()))
+						.map(FavoriteNode::new).toArray();
 				if (parent instanceof MavenGoal g)
 					return MavenPomParser.children(g).toArray();
 				return new Object[0];
@@ -266,7 +274,9 @@ public final class MavenGoalsView extends ViewPart
 			@Override
 			public Object getParent(Object element)
 			{
-				if (element instanceof FavoriteNode)
+				if (element instanceof FavoriteNode f)
+					return new FavoriteNode.Group(GoalHistory.pomOf(f.entry()));
+				if (element instanceof FavoriteNode.Group)
 					return FavoriteNode.Folder.INSTANCE;
 				return element instanceof MavenGoal g ? g.getParent() : null;
 			}
@@ -277,6 +287,8 @@ public final class MavenGoalsView extends ViewPart
 			{
 				if (element == FavoriteNode.Folder.INSTANCE)
 					return !history.favorites().isEmpty();
+				if (element instanceof FavoriteNode.Group)
+					return true;
 				return element instanceof MavenGoal g && !MavenPomParser.children(g).isEmpty();
 			}
 
@@ -292,7 +304,7 @@ public final class MavenGoalsView extends ViewPart
 			{
 			}
 		});
-		viewer.setLabelProvider(new MavenGoalLabelProvider(this::isFavorite, this::entryLabel));
+		viewer.setLabelProvider(new MavenGoalLabelProvider(this::isFavorite, this::projectLabel));
 		ColumnViewerToolTipSupport.enableFor(viewer);
 		viewer.addDoubleClickListener(e -> activateSelected());
 		viewer.addFilter(new ViewerFilter()
@@ -305,6 +317,9 @@ public final class MavenGoalsView extends ViewPart
 					return true;
 				if (element == FavoriteNode.Folder.INSTANCE)
 					return history.favorites().stream().anyMatch(MavenGoalsView.this::matchesFilter);
+				if (element instanceof FavoriteNode.Group g)
+					return history.favorites().stream()
+						.anyMatch(e -> GoalHistory.pomOf(e).equals(g.pom()) && matchesFilter(e));
 				if (element instanceof FavoriteNode f)
 					return matchesFilter(f.entry());
 				return visibleNodes().contains(element);
@@ -644,9 +659,10 @@ public final class MavenGoalsView extends ViewPart
 	private void activateSelected()
 	{
 		if (viewer.getSelection() instanceof IStructuredSelection ss
-			&& ss.getFirstElement() == FavoriteNode.Folder.INSTANCE)
+			&& (ss.getFirstElement() == FavoriteNode.Folder.INSTANCE || ss.getFirstElement() instanceof FavoriteNode.Group))
 		{
-			viewer.setExpandedState(FavoriteNode.Folder.INSTANCE, !viewer.getExpandedState(FavoriteNode.Folder.INSTANCE));
+			Object node = ss.getFirstElement();
+			viewer.setExpandedState(node, !viewer.getExpandedState(node));
 		}
 		else if (viewer.getSelection() instanceof IStructuredSelection ss
 			&& ss.getFirstElement() instanceof MavenGoal g
@@ -698,13 +714,17 @@ public final class MavenGoalsView extends ViewPart
 		return GoalHistory.entry(PomRegistry.key(pom), MavenExecutor.goalString(g));
 	}
 
+	/** pom 경로의 프로젝트 표시 이름(트리 루트와 같은 이름). 등록되지 않았으면 pom이 있는 폴더 이름. */
+	private String projectLabel(String pomPath)
+	{
+		MavenGoal project = registry.get(pomPath);
+		return project != null ? project.getName() : new File(pomPath).getParentFile().getName();
+	}
+
 	/** 메뉴에 표시할 라벨("프로젝트 : goal")을 만든다. */
 	private String entryLabel(String entry)
 	{
-		String pomPath = GoalHistory.pomOf(entry);
-		MavenGoal project = registry.get(pomPath);
-		String name = project != null ? project.getName() : new File(pomPath).getParentFile().getName();
-		return name + " : " + GoalLabels.shorten(GoalHistory.goalOf(entry));
+		return projectLabel(GoalHistory.pomOf(entry)) + " : " + GoalLabels.shorten(GoalHistory.goalOf(entry));
 	}
 
 	/**
@@ -742,6 +762,9 @@ public final class MavenGoalsView extends ViewPart
 		// 첫 즐겨찾기를 추가해 폴더가 새로 생겼으면 펼쳐서 바로 보이게 한다.
 		if (first)
 			viewer.setExpandedState(FavoriteNode.Folder.INSTANCE, true);
+		// 새로 생긴 프로젝트 그룹은 바로 보이게 펼친다.
+		if (history.isFavorite(entry))
+			viewer.setExpandedState(new FavoriteNode.Group(GoalHistory.pomOf(entry)), true);
 		updateFavoritesIcon();
 	}
 
@@ -1054,8 +1077,16 @@ public final class MavenGoalsView extends ViewPart
 		if (viewer.getSelection() instanceof IStructuredSelection ss)
 		{
 			// 즐겨찾기 항목이 선택돼 있으면 DEL 은 즐겨찾기 해제로 동작한다.
-			List<String> favs = Arrays.stream(ss.toArray()).filter(o -> o instanceof FavoriteNode)
-				.map(o -> ((FavoriteNode) o).entry()).toList();
+			// 프로젝트 그룹이나 폴더를 선택했으면 그 안의 항목 전체가 대상이다.
+			List<String> favs = Arrays.stream(ss.toArray()).flatMap(o -> {
+				if (o instanceof FavoriteNode f)
+					return java.util.stream.Stream.of(f.entry());
+				if (o instanceof FavoriteNode.Group g)
+					return history.favorites().stream().filter(e -> GoalHistory.pomOf(e).equals(g.pom()));
+				if (o == FavoriteNode.Folder.INSTANCE)
+					return history.favorites().stream();
+				return java.util.stream.Stream.<String>empty();
+			}).distinct().toList();
 			if (!favs.isEmpty())
 			{
 				favs.forEach(history::toggleFavorite);

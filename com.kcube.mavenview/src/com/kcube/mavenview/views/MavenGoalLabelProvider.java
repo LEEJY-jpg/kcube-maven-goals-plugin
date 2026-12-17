@@ -11,6 +11,7 @@ import com.kcube.mavenview.Messages;
 import com.kcube.mavenview.model.MavenGoal;
 import com.kcube.mavenview.services.GoalDescriptions;
 import com.kcube.mavenview.services.GoalHistory;
+import com.kcube.mavenview.services.GoalLabels;
 
 /**
  * 트리 노드의 표시 텍스트/글꼴/툴팁. 플러그인 항목은 getArguments()에 [groupId, artifactId]를 담고 있고,
@@ -23,17 +24,17 @@ final class MavenGoalLabelProvider extends ColumnLabelProvider
 	/** 즐겨찾기 여부 판정기. 즐겨찾기 노드에는 별 표시를 붙인다. */
 	private final Predicate<MavenGoal> favorite;
 
-	/** 즐겨찾기 항목 문자열을 표시 라벨로 바꾸는 함수. */
-	private final UnaryOperator<String> entryLabel;
+	/** 즐겨찾기 그룹의 pom 경로를 프로젝트 표시 이름으로 바꾸는 함수. */
+	private final UnaryOperator<String> projectLabel;
 
 	/**
 	 * @param favorite 노드가 즐겨찾기인지 알려주는 함수
-	 * @param entryLabel 즐겨찾기 항목의 표시 라벨을 만드는 함수
+	 * @param projectLabel 즐겨찾기 그룹(pom 경로)의 표시 이름을 만드는 함수
 	 */
-	MavenGoalLabelProvider(Predicate<MavenGoal> favorite, UnaryOperator<String> entryLabel)
+	MavenGoalLabelProvider(Predicate<MavenGoal> favorite, UnaryOperator<String> projectLabel)
 	{
 		this.favorite = favorite;
-		this.entryLabel = entryLabel;
+		this.projectLabel = projectLabel;
 	}
 
 	/** 플러그인 노드는 artifactId만, 그 외 노드는 이름을 그대로 표시한다. */
@@ -43,7 +44,9 @@ final class MavenGoalLabelProvider extends ColumnLabelProvider
 		if (element == FavoriteNode.Folder.INSTANCE)
 			return "★ " + Messages.get("favorites.node");
 		if (element instanceof FavoriteNode f)
-			return entryLabel.apply(f.entry());
+			return GoalLabels.shorten(GoalHistory.goalOf(f.entry()));
+		if (element instanceof FavoriteNode.Group g)
+			return projectLabel.apply(g.pom());
 		if (element instanceof MavenGoal g && isPluginEntry(g))
 			return g.getArguments()[1];
 		if (element instanceof MavenGoal g && favorite.test(g))
@@ -62,6 +65,8 @@ final class MavenGoalLabelProvider extends ColumnLabelProvider
 	@Override
 	public String getToolTipText(Object element)
 	{
+		if (element instanceof FavoriteNode.Group g)
+			return g.pom();
 		if (element instanceof FavoriteNode f)
 			return GoalDescriptions.describeEntry(GoalHistory.goalOf(f.entry()), GoalHistory.pomOf(f.entry()));
 		return element instanceof MavenGoal g ? GoalDescriptions.describe(g) : null;

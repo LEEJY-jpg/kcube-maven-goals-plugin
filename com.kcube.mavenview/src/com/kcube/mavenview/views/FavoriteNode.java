@@ -7,6 +7,15 @@ package com.kcube.mavenview.views;
  */
 record FavoriteNode(String entry)
 {
+	/**
+	 * 즐겨찾기 폴더 안에서 같은 프로젝트(pom)의 항목을 묶는 그룹 노드.
+	 *
+	 * @param pom 프로젝트 pom 경로(항목 문자열의 pom 부분)
+	 */
+	record Group(String pom)
+	{
+	}
+
 	/** 즐겨찾기 항목들을 담는 최상위 폴더 노드. */
 	enum Folder
 	{
