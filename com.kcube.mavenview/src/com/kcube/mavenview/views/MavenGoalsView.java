@@ -714,11 +714,10 @@ public final class MavenGoalsView extends ViewPart
 		return GoalHistory.entry(PomRegistry.key(pom), MavenExecutor.goalString(g));
 	}
 
-	/** pom 경로의 프로젝트 표시 이름(트리 루트와 같은 이름). 등록되지 않았으면 pom이 있는 폴더 이름. */
+	/** pom 경로의 프로젝트 이름. 즐겨찾기 그룹 이름으로 pom의 artifactId를 쓴다. */
 	private String projectLabel(String pomPath)
 	{
-		MavenGoal project = registry.get(pomPath);
-		return project != null ? project.getName() : new File(pomPath).getParentFile().getName();
+		return MavenPomParser.artifactIdOf(new File(pomPath));
 	}
 
 	/** 메뉴에 표시할 라벨("프로젝트 : goal")을 만든다. */

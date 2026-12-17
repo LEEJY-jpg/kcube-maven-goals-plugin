@@ -118,6 +118,36 @@ public final class MavenPomParser
 		return projectRoot;
 	}
 
+	/** pom 파일별 artifactId 캐시. 값은 (수정 시각, artifactId). */
+	private static final java.util.Map<String, Object[]> ARTIFACT_IDS = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/**
+	 * pom의 artifactId({@code ${...}} 속성은 풀어서). 읽을 수 없거나 없으면 pom이 있는 폴더 이름. 즐겨찾기 그룹 이름처럼 자주 그려지는
+	 * 곳에서 쓰므로 파일 수정 시각이 같으면 캐시를 쓴다.
+	 */
+	public static String artifactIdOf(File pom)
+	{
+		String fallback = pom.getAbsoluteFile().getParentFile().getName();
+		long modified = pom.lastModified();
+		Object[] cached = ARTIFACT_IDS.get(pom.getPath());
+		if (cached != null && (long) cached[0] == modified)
+			return (String) cached[1];
+		String id = null;
+		try
+		{
+			Element project = newSecureDocumentBuilder().parse(pom).getDocumentElement();
+			id = PomProperties.of(project, pom).resolve(text(project, "artifactId"));
+		}
+		catch (Exception e)
+		{
+			// 읽을 수 없는 pom은 폴더 이름으로 대신한다.
+		}
+		if (id == null || id.isBlank())
+			id = fallback;
+		ARTIFACT_IDS.put(pom.getPath(), new Object[] { modified, id });
+		return id;
+	}
+
 	/** {@code <modules><module>}에 선언된 하위 모듈 pom을 읽어 "Modules" 노드 아래에 추가한다. 없는 모듈은 건너뛰고, 깨져서 읽을 수 없는 모듈은 표시용 노드로 남긴다. */
 	private static void parseModules(
 		MavenGoal projectRoot,
