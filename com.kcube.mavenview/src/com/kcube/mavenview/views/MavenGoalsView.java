@@ -1053,6 +1053,17 @@ public final class MavenGoalsView extends ViewPart
 	{
 		if (viewer.getSelection() instanceof IStructuredSelection ss)
 		{
+			// 즐겨찾기 항목이 선택돼 있으면 DEL 은 즐겨찾기 해제로 동작한다.
+			List<String> favs = Arrays.stream(ss.toArray()).filter(o -> o instanceof FavoriteNode)
+				.map(o -> ((FavoriteNode) o).entry()).toList();
+			if (!favs.isEmpty())
+			{
+				favs.forEach(history::toggleFavorite);
+				saveGoalLists();
+				viewer.refresh();
+				updateFavoritesIcon();
+				return;
+			}
 			long count = Arrays.stream(ss.toArray())
 				.filter(o -> o instanceof MavenGoal g && g.getType() == MavenGoal.Type.PROJECT).count();
 			if (count >= 2 && !MessageDialog.openConfirm(viewer.getControl().getShell(),

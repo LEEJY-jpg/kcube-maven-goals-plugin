@@ -40,6 +40,26 @@ public final class GoalDescriptions
 		}
 	}
 
+	/**
+	 * 즐겨찾기 항목의 goal 명령행에 대한 툴팁. 단일 phase면 그 설명, 플러그인 goal이면 실행 노드와 같은 설명을 붙이고,
+	 * 마지막 줄에 항상 pom 경로를 보여 준다.
+	 */
+	public static String describeEntry(String goalLine, String pomPath)
+	{
+		String line = goalLine == null ? "" : goalLine.trim();
+		String desc = null;
+		if (line.matches("[\\w-]+"))
+			desc = Messages.find("desc.phase." + line);
+		else if (!line.contains(" "))
+			desc = describeExecution(line);
+		StringBuilder sb = new StringBuilder();
+		if (desc != null)
+			sb.append(desc).append('\n');
+		else if (!line.isEmpty())
+			sb.append("mvn ").append(line).append('\n');
+		return sb.append(pomPath).toString();
+	}
+
 	/** "group:artifact:goal[@id]" 실행 노드의 설명: 알려진 goal이면 그 설명, execution id가 있으면 그 안내, 끝에 실제 실행 문자열. */
 	private static String describeExecution(String invocation)
 	{

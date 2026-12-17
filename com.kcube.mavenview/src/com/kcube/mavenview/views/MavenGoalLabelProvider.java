@@ -63,7 +63,7 @@ final class MavenGoalLabelProvider extends ColumnLabelProvider
 	public String getToolTipText(Object element)
 	{
 		if (element instanceof FavoriteNode f)
-			return GoalHistory.goalOf(f.entry()) + "\n" + GoalHistory.pomOf(f.entry());
+			return GoalDescriptions.describeEntry(GoalHistory.goalOf(f.entry()), GoalHistory.pomOf(f.entry()));
 		return element instanceof MavenGoal g ? GoalDescriptions.describe(g) : null;
 	}
 
