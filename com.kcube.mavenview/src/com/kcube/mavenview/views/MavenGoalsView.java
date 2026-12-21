@@ -906,6 +906,17 @@ public final class MavenGoalsView extends ViewPart
 					}
 				});
 			}
+			if (g.getType() == MavenGoal.Type.PROJECT)
+			{
+				m.add(new Action(Messages.get("menu.remove"))
+				{
+					@Override
+					public void run()
+					{
+						removeSelected();
+					}
+				});
+			}
 			if (g.getGoal() != null)
 			{
 				m.add(new Action(isFavorite(g) ? Messages.get("favorites.remove") : Messages.get("favorites.add"))
