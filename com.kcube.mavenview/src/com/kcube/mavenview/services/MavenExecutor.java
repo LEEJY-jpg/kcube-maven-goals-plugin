@@ -308,10 +308,12 @@ public final class MavenExecutor
 	private static void runExternal(File pom, String goalString, boolean debug)
 	{
 		String runKey = pom.getAbsolutePath() + "\t" + goalString;
-		// 실행마다 콘솔을 보여준다. 같은 이름의 콘솔이 있으면 비우고 재사용해 콘솔이 무한정 늘지 않게 한다.
-		MessageConsole console = consoleFor("Maven - " + goalString);
+		// 실행마다 콘솔을 보여준다. 같은 pom의 같은 goal이면 콘솔을 비우고 재사용해 콘솔이 무한정 늘지 않게 한다.
+		// goal만 같고 pom이 다른 빌드는 동시에 돌 수 있으므로 콘솔을 나눠야 로그가 섞이거나 지워지지 않는다.
+		String title = "Maven - " + MavenPomParser.artifactIdOf(pom) + " : " + goalString;
+		MessageConsole console = consoleFor(runKey, title);
 		ConsolePlugin.getDefault().getConsoleManager().showConsoleView(console);
-		ExternalMvnJob job = new ExternalMvnJob(console, pom, goalString, runKey, debug);
+		ExternalMvnJob job = new ExternalMvnJob(title, console, pom, goalString, runKey, debug);
 		// 검사와 등록을 한 번에 해서(원자적) 거의 동시에 두 번 눌러도 하나만 시작한다.
 		if (RUNNING.putIfAbsent(runKey, job) != null)
 		{
@@ -334,9 +336,15 @@ public final class MavenExecutor
 		private volatile Process process;
 		private volatile boolean cancelled;
 
-		ExternalMvnJob(MessageConsole console, File pom, String goalString, String runKey, boolean debug)
+		ExternalMvnJob(
+			String title,
+			MessageConsole console,
+			File pom,
+			String goalString,
+			String runKey,
+			boolean debug)
 		{
-			super("Maven - " + goalString);
+			super(title);
 			this.console = console;
 			this.pom = pom;
 			this.goalString = goalString;
@@ -479,26 +487,26 @@ public final class MavenExecutor
 	/** 이 플러그인이 만든 콘솔의 최대 개수. Run with Options의 자유 입력으로 goal 문자열이 계속 달라져도 콘솔이 무한히 늘지 않게 한다. */
 	private static final int MAX_CONSOLES = 10;
 
-	/** 이 플러그인이 만든 콘솔(이름 → 콘솔), 최근 사용 순. UI 스레드({@link #runExternal})에서만 접근한다. */
+	/** 이 플러그인이 만든 콘솔("pom경로\tgoal" → 콘솔), 최근 사용 순. UI 스레드({@link #runExternal})에서만 접근한다. */
 	private static final LinkedHashMap<String, MessageConsole> OWN_CONSOLES = new LinkedHashMap<>(16, 0.75f, true);
 
 	/**
-	 * 이름이 같은 기존 콘솔을 찾아 돌려주고, 없으면 새로 만들어 등록한다. 새로 만들 때 개수가 {@value #MAX_CONSOLES}를 넘으면 가장 오래 쓰지 않은
+	 * 키(pom과 goal)가 같은 기존 콘솔을 찾아 돌려주고, 없으면 새로 만들어 등록한다. 새로 만들 때 개수가 {@value #MAX_CONSOLES}를 넘으면 가장 오래 쓰지 않은
 	 * 콘솔부터 닫는다(실행 중인 빌드의 콘솔은 닫지 않는다).
 	 */
-	private static MessageConsole consoleFor(String name)
+	private static MessageConsole consoleFor(String key, String name)
 	{
 		IConsoleManager manager = ConsolePlugin.getDefault().getConsoleManager();
 		List<IConsole> open = List.of(manager.getConsoles());
 		// 사용자가 직접 닫은 콘솔은 추적 대상에서 뺀다.
 		OWN_CONSOLES.values().removeIf(c -> !open.contains(c));
-		MessageConsole existing = OWN_CONSOLES.get(name); // 접근 순서 갱신
+		MessageConsole existing = OWN_CONSOLES.get(key); // 접근 순서 갱신
 		if (existing != null)
 			return existing;
 		MessageConsole console = new MessageConsole(name, null);
 		BuildConsole.linkSources(console);
 		manager.addConsoles(new IConsole[] {console});
-		OWN_CONSOLES.put(name, console);
+		OWN_CONSOLES.put(key, console);
 		Set<MessageConsole> busy = new HashSet<>();
 		RUNNING.values().forEach(job -> busy.add(job.console));
 		List<MessageConsole> evicted = evictOldest(OWN_CONSOLES, MAX_CONSOLES, busy::contains);
