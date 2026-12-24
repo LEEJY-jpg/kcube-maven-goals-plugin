@@ -65,6 +65,7 @@ import com.kcube.mavenview.services.ModuleRun;
 import com.kcube.mavenview.services.PluginLog;
 import com.kcube.mavenview.services.PomRegistry;
 import com.kcube.mavenview.services.ProfileSelection;
+import com.kcube.mavenview.services.ResumeHint;
 import com.kcube.mavenview.services.ViewPreferences;
 import com.kcube.mavenview.services.RunOptions;
 
@@ -1039,6 +1040,30 @@ public final class MavenGoalsView extends ViewPart
 		MavenExecutor.run(pom, goals, ProfileSelection.withProfiles(goals, active), useExternalMvn, debug);
 	}
 
+	/** 마지막 빌드가 멀티 모듈 빌드 중간에 실패했으면, 실패한 모듈부터 이어서 실행하는 메뉴를 추가한다. */
+	private void addResumeAction(IMenuManager m, BuildStatus.Run run)
+	{
+		if (run != null && run.resumeFrom() != null)
+			m.add(action(menuText(Messages.get("menu.resume", run.resumeFrom())), () -> resume(run)));
+	}
+
+	/** 실패한 빌드를 같은 명령(프로파일 포함)으로 이어서 실행한다. 결과는 원래 항목에 표시하고, 최근 실행 목록에는 따로 넣지 않는다. */
+	private void resume(BuildStatus.Run run)
+	{
+		File pom = registry.fileOf(GoalHistory.pomOf(run.entry()));
+		if (!pom.isFile())
+		{
+			pruneMissingPoms();
+			return;
+		}
+		MavenExecutor.run(
+			pom,
+			GoalHistory.goalOf(run.entry()),
+			ResumeHint.resumeCommand(run.command(), run.resumeFrom()),
+			useExternalMvn,
+			false);
+	}
+
 	/** 마지막으로 실행한 항목을 다시 실행한다(단축키/뷰 메뉴용). pom이 사라진 항목은 건너뛰고, 실행한 적이 없으면 안내한다. */
 	public void runLast()
 	{
@@ -1112,6 +1137,7 @@ public final class MavenGoalsView extends ViewPart
 					}
 				});
 				m.add(action(Messages.get("menu.debug"), () -> runEntry(favorite.entry(), true)));
+				addResumeAction(m, buildOf(favorite));
 				m.add(new Separator());
 				m.add(action(Messages.get("favorites.edit"), () -> editFavorite(favorite.entry(), favorite.entry())));
 				m.add(removeFavoriteAction(favorite));
@@ -1148,6 +1174,7 @@ public final class MavenGoalsView extends ViewPart
 					}
 				});
 			}
+			addResumeAction(m, buildOf(g));
 			addRootRunActions(m, List.of(g));
 			if (g.getType() == MavenGoal.Type.PROJECT)
 			{
@@ -1194,6 +1221,7 @@ public final class MavenGoalsView extends ViewPart
 			String entry = entries.get(0);
 			String goals = GoalHistory.goalOf(entry);
 			m.add(action(Messages.get("menu.debug"), () -> launchSelected(true)));
+			addResumeAction(m, BuildStatus.of(entry));
 			m.add(action(Messages.get("menu.runWithOptions"), () -> runWithOptions(
 				registry.fileOf(GoalHistory.pomOf(entry)), projectLabel(GoalHistory.pomOf(entry)), goals)));
 			m.add(action(

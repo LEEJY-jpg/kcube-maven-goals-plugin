@@ -19,7 +19,7 @@ build.sh                         Eclipse 설치본 기반 빠른 jar 빌드 (dro
 
 ```
 src/com/kcube/mavenview/
-  model/MavenGoal.java        트리 노드 모델 (PROJECT/LIFECYCLE/PLUGIN/GOAL/EXECUTION)
+  model/MavenGoal.java        트리 노드 모델 (PROJECT/LIFECYCLE/PLUGIN/GOAL/EXECUTION/MODULES/PROFILES/PROFILE)
   services/MavenPomParser.java   pom.xml 파싱 → MavenGoal 트리 생성
   services/MavenExecutor.java    goal 실행 (외부 mvn 또는 내장 m2e 둘 다 지원)
   views/MavenGoalsView.java      뷰 UI, 툴바, 등록 목록 관리
@@ -176,6 +176,12 @@ src/com/kcube/mavenview/
 - **모듈 실행**(`ModuleRun`): 루트 pom에 대한 `<phase> -pl <상대 경로> -am` 항목을 만들어 일반 실행과 같은 길(`runEntry`)로 보낸다. 그래서 최근 실행과 즐겨찾기에도 그대로 쓸 수 있다. `-pl`은 하위 모듈을 포함하지 않으므로 하위 모듈을 가진 모듈은 그 하위 모듈들도 나열한다.
 - **Effective POM**(`EffectivePom`): m2e의 `IMaven.readProject`로 읽은 플러그인을 pom.xml에 선언된 플러그인 뒤에 합친다. 파서는 `PluginSource`로만 알고 있어 단위 테스트에 m2e가 필요 없다. 실패하면 선언된 플러그인만 보여 주고 "Plugins" 노드의 인자에 이유를 남긴다. 설정을 빠르게 바꿔도 마지막 설정이 남도록 파싱은 한 번에 하나씩 하고, 설정은 잠금을 얻은 뒤 읽는다.
 - `PomRegistry.parse(File)`는 Eclipse 설정을 읽지 않는다. 단위 테스트가 OSGi 없이도 돌아야 하기 때문이다.
+
+### 22. 빌드 상태 표시 / 프로파일 체크 / 이어서 실행
+- **빌드 상태**(`BuildStatus`): 외부 mvn과 내장 Maven이 시작과 끝을 알리고, 라벨 프로바이더가 goal, 즐겨찾기, 프로젝트 노드에 표시한다. 키는 실행 항목("pom경로 TAB goal")이라 프로파일 등이 붙은 실제 명령(`Run.command`)과 다를 수 있다. Eclipse를 재시작하면 사라진다.
+- **내장 Maven의 Stop/알림**: `EmbeddedMvnJob`이 런치가 끝날 때까지 추적한다. 콘솔의 Terminate 버튼으로 끝낸 빌드(종료 코드 143)는 실패가 아니라 취소로 본다.
+- **프로파일**(`ProfileSelection`): 체크 상태는 플러그인 state 폴더의 `profiles.properties`에 pom별로 저장한다. 실행 직전에 `-P`로 붙이므로 즐겨찾기/최근 실행 항목에는 저장되지 않는다. 상위 프로젝트에서 체크한 것은 모듈에도 적용하고, 명령에 `-P`가 이미 있으면 붙이지 않는다.
+- **이어서 실행**(`ResumeHint`): 실패 로그의 `mvn <args> -rf :module` 안내를 읽는다. 첫 모듈에서 실패하면 Maven이 안내를 출력하지 않으므로, 이어서 실행한 빌드가 같은 모듈에서 또 실패하면 명령에 있던 `-rf` 값을 그대로 쓴다.
 
 ## 현재 Require-Bundle 의존성
 

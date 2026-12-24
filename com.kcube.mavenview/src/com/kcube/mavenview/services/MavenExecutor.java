@@ -31,6 +31,8 @@ import org.eclipse.debug.core.ILaunchConfigurationWorkingCopy;
 import org.eclipse.debug.core.ILaunchManager;
 import org.eclipse.debug.core.ILaunchesListener2;
 import org.eclipse.debug.core.model.IProcess;
+import org.eclipse.debug.core.model.IStreamMonitor;
+import org.eclipse.debug.core.model.IStreamsProxy;
 import org.eclipse.m2e.actions.MavenLaunchConstants;
 import org.eclipse.ui.console.ConsolePlugin;
 import org.eclipse.ui.console.IConsole;
@@ -102,6 +104,7 @@ public final class MavenExecutor
 		private final String goalString;
 		private final boolean debug;
 		private final long statusId;
+		private final ResumeHint resume;
 		private volatile ILaunch build;
 		private volatile boolean cancelled;
 
@@ -110,6 +113,7 @@ public final class MavenExecutor
 			super("Maven - " + goalString);
 			this.pom = pom;
 			this.goalString = goalString;
+			this.resume = new ResumeHint(goalString);
 			this.debug = debug;
 			this.statusId = BuildStatus.start(statusEntry, goalString);
 			setSystem(true);
@@ -149,6 +153,7 @@ public final class MavenExecutor
 				wc.setAttribute(MavenLaunchConstants.ATTR_GOALS, goals);
 				ILaunch started = wc.launch(debug ? ILaunchManager.DEBUG_MODE : ILaunchManager.RUN_MODE, monitor);
 				build = started;
+				watchOutput(started);
 				ILaunch forkSession = forks;
 				whenTerminated(started, () -> {
 					MavenDebug.close(forkSession);
@@ -166,6 +171,18 @@ public final class MavenExecutor
 					PluginLog.log(IStatus.ERROR, "Failed to launch embedded Maven goal " + goalString, e);
 			}
 			return Status.OK_STATUS;
+		}
+
+		/** 이어서 실행 안내를 찾으려고 출력을 함께 읽는다. 안내는 빌드 맨 끝에 나오므로 시작 직후의 출력은 조금 놓쳐도 된다. */
+		private void watchOutput(ILaunch launch)
+		{
+			for (IProcess process : launch.getProcesses())
+			{
+				IStreamsProxy streams = process.getStreamsProxy();
+				IStreamMonitor out = streams == null ? null : streams.getOutputStreamMonitor();
+				if (out != null)
+					out.addListener((text, monitor) -> resume.accept(text));
+			}
 		}
 
 		/** 빌드를 중단한다. 런치 종료는 몇 초 걸릴 수 있어 UI 스레드 밖에서 한다. */
@@ -211,7 +228,7 @@ public final class MavenExecutor
 		{
 			if (!EMBEDDED.remove(this))
 				return;
-			long elapsed = BuildStatus.finish(statusId, state);
+			long elapsed = BuildStatus.finish(statusId, state, resume.module());
 			if (state != State.CANCELLED)
 				notifyDone(pom, goalString, state == State.SUCCESS, elapsed);
 		}
@@ -436,6 +453,7 @@ public final class MavenExecutor
 		/** {@link BuildStatus} 번호. 예약(schedule)하기 전에 정한다. */
 		private volatile long statusId;
 		private volatile State result = State.FAILURE;
+		private final ResumeHint resume;
 
 		ExternalMvnJob(
 			String title,
@@ -449,6 +467,7 @@ public final class MavenExecutor
 			this.console = console;
 			this.pom = pom;
 			this.goalString = goalString;
+			this.resume = new ResumeHint(goalString);
 			this.debug = debug;
 			// 정상 종료, 오류, 시작 전 취소 어느 경우든 Job이 끝나면 자리를 비운다.
 			addJobChangeListener(new JobChangeAdapter()
@@ -459,7 +478,7 @@ public final class MavenExecutor
 					MavenExecutor.RUNNING.remove(runKey, ExternalMvnJob.this);
 					// 시작 전에 취소되면 run()도 canceling()도 불리지 않고 결과만 CANCEL이다.
 					boolean stopped = cancelled || event.getResult().getSeverity() == IStatus.CANCEL;
-					BuildStatus.finish(statusId, stopped ? State.CANCELLED : result);
+					BuildStatus.finish(statusId, stopped ? State.CANCELLED : result, resume.module());
 				}
 			});
 		}
@@ -524,7 +543,10 @@ public final class MavenExecutor
 				{
 					String line;
 					while ((line = r.readLine()) != null)
+					{
+						resume.line(line);
 						out.println(line);
+					}
 				}
 				int exit = started.waitFor();
 				long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);

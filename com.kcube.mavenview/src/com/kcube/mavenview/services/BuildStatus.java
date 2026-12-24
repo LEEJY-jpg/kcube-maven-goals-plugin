@@ -28,8 +28,10 @@ public final class BuildStatus
 	 * @param command 실제로 실행한 명령. 체크한 프로파일이 붙어 entry의 goal과 다를 수 있다
 	 * @param startedAt 시작 시각(epoch ms)
 	 * @param elapsed 걸린 시간(ms). 실행 중이면 0
+	 * @param resumeFrom 실패한 멀티 모듈 빌드를 이어서 실행할 모듈(예: ":api"). 이어서 실행할 수 없으면 null
 	 */
-	public record Run(long id, String entry, String command, State state, long startedAt, long elapsed)
+	public record Run(long id, String entry, String command, State state, long startedAt, long elapsed,
+		String resumeFrom)
 	{
 	}
 
@@ -49,14 +51,14 @@ public final class BuildStatus
 		synchronized (RUNS)
 		{
 			id = ++lastId;
-			RUNS.put(entry, new Run(id, entry, command, State.RUNNING, System.currentTimeMillis(), 0));
+			RUNS.put(entry, new Run(id, entry, command, State.RUNNING, System.currentTimeMillis(), 0, null));
 		}
 		changed();
 		return id;
 	}
 
-	/** 빌드가 끝났음을 기록한다. 그사이 같은 항목을 다시 실행했으면 옛 빌드의 결과는 버린다. 걸린 시간(ms)을 돌려준다(버렸으면 0). */
-	static long finish(long id, State state)
+	/** 빌드가 끝났음을 기록한다. 그사이 같은 항목을 다시 실행했으면 옛 빌드의 결과는 버린다. 걸린 시간(ms)을 돌려준다(버렸으면 0). resumeFrom은 실패했을 때만 남긴다. */
+	static long finish(long id, State state, String resumeFrom)
 	{
 		long elapsed;
 		synchronized (RUNS)
@@ -65,7 +67,14 @@ public final class BuildStatus
 			if (run == null)
 				return 0;
 			elapsed = Math.max(0, System.currentTimeMillis() - run.startedAt());
-			RUNS.put(run.entry(), new Run(id, run.entry(), run.command(), state, run.startedAt(), elapsed));
+			RUNS.put(run.entry(), new Run(
+				id,
+				run.entry(),
+				run.command(),
+				state,
+				run.startedAt(),
+				elapsed,
+				state == State.FAILURE ? resumeFrom : null));
 		}
 		changed();
 		return elapsed;

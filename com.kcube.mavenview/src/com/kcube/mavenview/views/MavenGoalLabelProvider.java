@@ -133,7 +133,8 @@ final class MavenGoalLabelProvider extends StyledCellLabelProvider
 	{
 		String key = "status.tooltip." + run.state().name().toLowerCase(java.util.Locale.ROOT);
 		String startedAt = TIME.format(Instant.ofEpochMilli(run.startedAt()).atZone(ZoneId.systemDefault()));
-		return Messages.get(key, startedAt, BuildLog.duration(run.elapsed())) + "\n  mvn " + run.command();
+		return Messages.get(key, startedAt, BuildLog.duration(run.elapsed())) + "\n  mvn " + run.command()
+			+ (run.resumeFrom() == null ? "" : "\n" + Messages.get("status.resume", run.resumeFrom()));
 	}
 
 	/** 플러그인 노드는 artifactId만, 그 외 노드는 이름을 그대로 표시한다. */

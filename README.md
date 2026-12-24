@@ -17,6 +17,7 @@ Eclipse Plug-in for displaying Maven lifecycle phases and plugin goals in an Ant
 - Colored console for external `mvn`, clickable compiler errors, and a notification when a long build finishes
 - See the last build of each goal and project in the tree: running, succeeded, failed or cancelled, with its duration; *Stop* and the notification work for external `mvn` and the embedded Maven
 - Check profiles in the *Profiles* node to add them (`-P`) to every run of that project and its modules; a command with its own `-P` is left as it is
+- Resume a failed multi-module build from the module that failed (right-click, *Resume from :module*)
 - Run a module from the root project together with the modules it depends on (`-pl <module> -am`)
 - Optionally show plugins inherited from parent POMs (effective POM, view menu)
 - Set the Maven executable, `JAVA_HOME` and default arguments in *Preferences > Maven > Maven Goals*
