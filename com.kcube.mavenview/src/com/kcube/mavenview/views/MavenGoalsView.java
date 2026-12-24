@@ -21,6 +21,7 @@ import org.eclipse.jface.viewers.AbstractTreeViewer;
 import org.eclipse.jface.viewers.ColumnViewerToolTipSupport;
 import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.jface.viewers.ITreeContentProvider;
+import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.jface.viewers.TreeViewer;
 import org.eclipse.jface.viewers.Viewer;
 import org.eclipse.jface.viewers.ViewerFilter;
@@ -47,6 +48,7 @@ import org.eclipse.ui.plugin.AbstractUIPlugin;
 
 import com.kcube.mavenview.model.MavenGoal;
 import com.kcube.mavenview.Messages;
+import com.kcube.mavenview.services.BuildConsole;
 import com.kcube.mavenview.services.GoalBatch;
 import com.kcube.mavenview.services.GoalFilter;
 import com.kcube.mavenview.services.GoalHistory;
@@ -309,7 +311,7 @@ public final class MavenGoalsView extends ViewPart
 			{
 			}
 		});
-		viewer.setLabelProvider(new MavenGoalLabelProvider(this::isFavorite, this::projectLabel));
+		viewer.setLabelProvider(new MavenGoalLabelProvider(this::isFavorite, this::projectLabel, history::nameOf));
 		ColumnViewerToolTipSupport.enableFor(viewer);
 		viewer.addDoubleClickListener(e -> activateSelected());
 		viewer.addFilter(new ViewerFilter()
@@ -341,6 +343,7 @@ public final class MavenGoalsView extends ViewPart
 		// 체크박스를 실제로 그리기(createActions) 전에 저장된 값을 먼저 읽어와야 초기 상태가 맞는다.
 		useExternalMvn = ViewPreferences.useExternalMvn();
 		createActions();
+		BuildConsole.setSourceOpener((file, line) -> PomOpener.openSource(getSite().getPage(), file, line));
 		getSite().setSelectionProvider(viewer);
 		viewer.addSelectionChangedListener(e -> updateFavoritesIcon());
 		getSite().getWorkbenchWindow().getSelectionService().addSelectionListener(selectionTracker);
@@ -719,6 +722,12 @@ public final class MavenGoalsView extends ViewPart
 	 */
 	private void runSelectedGoal()
 	{
+		launchSelected(false);
+	}
+
+	/** 선택된 goal을 실행하거나(debug=false) 디버거를 붙여 실행한다. */
+	private void launchSelected(boolean debug)
+	{
 		List<String> entries = selectedEntries();
 		if (entries.size() > 1 && !MessageDialog.openConfirm(viewer.getControl().getShell(),
 			Messages.get("run.confirm.title"),
@@ -728,7 +737,7 @@ public final class MavenGoalsView extends ViewPart
 		{
 			return;
 		}
-		entries.forEach(this::runEntry);
+		entries.forEach(e -> runEntry(e, debug));
 	}
 
 	/** 트리에서 선택된 즐겨찾기 항목. 선택이 즐겨찾기 항목이 아니면 null. */
@@ -753,7 +762,9 @@ public final class MavenGoalsView extends ViewPart
 	/** 메뉴에 표시할 라벨("프로젝트 : goal")을 만든다. */
 	private String entryLabel(String entry)
 	{
-		return projectLabel(GoalHistory.pomOf(entry)) + " : " + GoalLabels.shorten(GoalHistory.goalOf(entry));
+		String name = history.nameOf(entry);
+		return projectLabel(GoalHistory.pomOf(entry)) + " : "
+			+ (name != null ? name : GoalLabels.shorten(GoalHistory.goalOf(entry)));
 	}
 
 	/**
@@ -795,6 +806,31 @@ public final class MavenGoalsView extends ViewPart
 		if (history.isFavorite(entry))
 			viewer.setExpandedState(new FavoriteNode.Group(GoalHistory.pomOf(entry)), true);
 		updateFavoritesIcon();
+	}
+
+	/**
+	 * 이름과 명령을 물어 즐겨찾기로 저장한다.
+	 *
+	 * @param old 고칠 즐겨찾기. 새로 추가하는 것이면 null
+	 * @param initial 대화상자에 처음 채워 둘 항목
+	 */
+	private void editFavorite(String old, String initial)
+	{
+		String name = history.nameOf(initial);
+		FavoriteDialog dialog = new FavoriteDialog(
+			viewer.getControl().getShell(),
+			name == null ? "" : name,
+			GoalHistory.goalOf(initial));
+		if (dialog.open() != Window.OK)
+			return;
+		String pom = GoalHistory.pomOf(initial);
+		String entry = GoalHistory.entry(pom, dialog.command().trim().replaceAll("[\\t\\r\\n]+", " "));
+		history.putFavorite(old, entry, dialog.name());
+		saveGoalLists();
+		viewer.refresh();
+		viewer.setExpandedState(FavoriteNode.Folder.INSTANCE, true);
+		viewer.setExpandedState(new FavoriteNode.Group(pom), true);
+		viewer.setSelection(new StructuredSelection(new FavoriteNode(entry)), true);
 	}
 
 	/** 선택한 즐겨찾기 항목을 즐겨찾기에서 빼는 메뉴 Action을 만든다. */
@@ -857,6 +893,11 @@ public final class MavenGoalsView extends ViewPart
 	/** 항목을 현재 실행 방식(외부 mvn/내장)으로 실행하고 최근 목록에 올린다. */
 	private void runEntry(String entry)
 	{
+		runEntry(entry, false);
+	}
+
+	private void runEntry(String entry, boolean debug)
+	{
 		File pom = registry.fileOf(GoalHistory.pomOf(entry));
 		if (!pom.isFile())
 		{
@@ -864,7 +905,7 @@ public final class MavenGoalsView extends ViewPart
 			return;
 		}
 		addRecent(entry);
-		MavenExecutor.run(pom, GoalHistory.goalOf(entry), useExternalMvn);
+		MavenExecutor.run(pom, GoalHistory.goalOf(entry), useExternalMvn, debug);
 	}
 
 	/** 대화상자로 goal과 옵션을 정해 실행한다. PROJECT 노드는 기본 goal로 "clean install"을 제안한다. 사용한 옵션은 다음 실행을 위해 저장한다. */
@@ -884,7 +925,8 @@ public final class MavenGoalsView extends ViewPart
 			title,
 			initialGoals,
 			last,
-			MavenPomParser.profileIds(pom));
+			MavenPomParser.profileIds(pom),
+			commandLine -> editFavorite(null, GoalHistory.entry(PomRegistry.key(pom), commandLine)));
 		if (dialog.open() != Window.OK)
 			return;
 		RunOptions chosen = dialog.getOptions();
@@ -893,7 +935,7 @@ public final class MavenGoalsView extends ViewPart
 		if (commandLine.isEmpty())
 			return;
 		addRecent(GoalHistory.entry(PomRegistry.key(pom), commandLine));
-		MavenExecutor.run(pom, commandLine, useExternalMvn);
+		MavenExecutor.run(pom, commandLine, useExternalMvn, dialog.isDebug());
 	}
 
 	/** 트리 우클릭 메뉴: 실행 가능한 노드에 대해 Run과 즐겨찾기 추가/해제를 제공한다. */
@@ -918,6 +960,9 @@ public final class MavenGoalsView extends ViewPart
 						runEntry(favorite.entry());
 					}
 				});
+				m.add(action(Messages.get("menu.debug"), () -> runEntry(favorite.entry(), true)));
+				m.add(new Separator());
+				m.add(action(Messages.get("favorites.edit"), () -> editFavorite(favorite.entry(), favorite.entry())));
 				m.add(removeFavoriteAction(favorite));
 				return;
 			}
@@ -933,6 +978,7 @@ public final class MavenGoalsView extends ViewPart
 						runSelectedGoal();
 					}
 				});
+				m.add(action(Messages.get("menu.debug"), () -> launchSelected(true)));
 			}
 			if (g.getGoal() != null || g.getType() == MavenGoal.Type.PROJECT)
 			{
@@ -987,6 +1033,7 @@ public final class MavenGoalsView extends ViewPart
 		{
 			String entry = entries.get(0);
 			String goals = GoalHistory.goalOf(entry);
+			m.add(action(Messages.get("menu.debug"), () -> launchSelected(true)));
 			m.add(action(Messages.get("menu.runWithOptions"), () -> runWithOptions(
 				registry.fileOf(GoalHistory.pomOf(entry)), projectLabel(GoalHistory.pomOf(entry)), goals)));
 			m.add(action(

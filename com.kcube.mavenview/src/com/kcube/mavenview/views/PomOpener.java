@@ -48,6 +48,19 @@ final class PomOpener
 		}
 	}
 
+	/** 소스 파일을 편집기로 열고 해당 줄로 이동한다. */
+	static void openSource(IWorkbenchPage page, File file, int line)
+	{
+		try
+		{
+			reveal(open(page, file), line);
+		}
+		catch (Exception e)
+		{
+			failed(page, file, e);
+		}
+	}
+
 	/** 워크스페이스에 있는 pom이면 워크스페이스 파일로(m2e 기능이 동작하도록), 아니면 외부 파일로 연다. */
 	private static IEditorPart open(IWorkbenchPage page, File pom) throws Exception
 	{

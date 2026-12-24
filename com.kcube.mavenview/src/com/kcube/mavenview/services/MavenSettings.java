@@ -16,6 +16,9 @@ public final class MavenSettings
 	/** 모든 실행(외부/내장)에 덧붙일 인자. */
 	public static final String DEFAULT_ARGS = "maven.defaultArgs";
 
+	/** 외부 mvn 빌드가 오래 걸렸으면 끝났을 때 알림을 띄울지 여부. */
+	public static final String NOTIFY = "maven.notifyWhenDone";
+
 	/** 유틸리티 클래스이므로 인스턴스를 만들 수 없다. */
 	private MavenSettings()
 	{
@@ -34,6 +37,11 @@ public final class MavenSettings
 	static boolean useWrapper()
 	{
 		return Platform.getPreferencesService().getBoolean(NODE, USE_WRAPPER, true, null);
+	}
+
+	static boolean notifyWhenDone()
+	{
+		return Platform.getPreferencesService().getBoolean(NODE, NOTIFY, true, null);
 	}
 
 	static String defaultArgs()

@@ -122,4 +122,49 @@ class GoalHistoryTest
 			h.recents());
 		assertFalse(h.rekey(p -> p), "바뀐 게 없으면 false");
 	}
+
+	@Test
+	void editingFavoriteKeepsPositionAndName()
+	{
+		GoalHistory h = new GoalHistory();
+		h.toggleFavorite(e("/p", "clean"));
+		h.toggleFavorite(e("/p", "test"));
+		h.putFavorite(e("/p", "clean"), e("/p", "clean install -Pdev"), "  dev\tbuild ");
+		assertEquals(List.of(e("/p", "clean install -Pdev"), e("/p", "test")), List.copyOf(h.favorites()));
+		assertEquals("dev build", h.nameOf(e("/p", "clean install -Pdev")));
+
+		h.putFavorite(e("/p", "clean install -Pdev"), e("/p", "clean install -Pdev"), "");
+		assertEquals(null, h.nameOf(e("/p", "clean install -Pdev")));
+	}
+
+	@Test
+	void editingFavoriteIntoAnotherOneMergesThem()
+	{
+		GoalHistory h = new GoalHistory();
+		h.toggleFavorite(e("/p", "a"));
+		h.toggleFavorite(e("/p", "b"));
+		h.toggleFavorite(e("/p", "c"));
+		h.putFavorite(e("/p", "c"), e("/p", "a"), "x");
+		assertEquals(List.of(e("/p", "b"), e("/p", "a")), List.copyOf(h.favorites()));
+		assertEquals("x", h.nameOf(e("/p", "a")));
+	}
+
+	@Test
+	void favoriteNamesSurviveSaveRekeyAndAreDroppedWithTheFavorite()
+	{
+		GoalHistory h = new GoalHistory();
+		h.putFavorite(null, e("/p", "clean"), "one");
+		h.putFavorite(null, e("/q", "test"), "two");
+		GoalHistory loaded = new GoalHistory();
+		loaded.load(h.serializeFavorites(), h.serializeRecents());
+		loaded.loadNames(h.serializeNames());
+		assertEquals("one", loaded.nameOf(e("/p", "clean")));
+
+		loaded.rekey(p -> "/real" + p);
+		assertEquals("one", loaded.nameOf(e("/real/p", "clean")));
+		loaded.prune(p -> p.equals("/real/p"));
+		assertEquals(e("/real/p", "clean") + "\tone", loaded.serializeNames());
+		loaded.toggleFavorite(e("/real/p", "clean"));
+		assertEquals("", loaded.serializeNames());
+	}
 }

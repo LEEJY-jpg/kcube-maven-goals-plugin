@@ -27,14 +27,22 @@ final class MavenGoalLabelProvider extends ColumnLabelProvider
 	/** 즐겨찾기 그룹의 pom 경로를 프로젝트 표시 이름으로 바꾸는 함수. */
 	private final UnaryOperator<String> projectLabel;
 
+	/** 즐겨찾기 항목에 사용자가 붙인 이름을 찾는 함수. 이름이 없으면 null을 돌려준다. */
+	private final UnaryOperator<String> favoriteName;
+
 	/**
 	 * @param favorite 노드가 즐겨찾기인지 알려주는 함수
 	 * @param projectLabel 즐겨찾기 그룹(pom 경로)의 표시 이름을 만드는 함수
+	 * @param favoriteName 즐겨찾기 항목에 붙인 이름을 찾는 함수(없으면 null)
 	 */
-	MavenGoalLabelProvider(Predicate<MavenGoal> favorite, UnaryOperator<String> projectLabel)
+	MavenGoalLabelProvider(
+		Predicate<MavenGoal> favorite,
+		UnaryOperator<String> projectLabel,
+		UnaryOperator<String> favoriteName)
 	{
 		this.favorite = favorite;
 		this.projectLabel = projectLabel;
+		this.favoriteName = favoriteName;
 	}
 
 	/** 플러그인 노드는 artifactId만, 그 외 노드는 이름을 그대로 표시한다. */
@@ -44,7 +52,10 @@ final class MavenGoalLabelProvider extends ColumnLabelProvider
 		if (element == FavoriteNode.Folder.INSTANCE)
 			return "★ " + Messages.get("favorites.node");
 		if (element instanceof FavoriteNode f)
-			return GoalLabels.shorten(GoalHistory.goalOf(f.entry()));
+		{
+			String name = favoriteName.apply(f.entry());
+			return name != null ? name : GoalLabels.shorten(GoalHistory.goalOf(f.entry()));
+		}
 		if (element instanceof FavoriteNode.Group g)
 			return projectLabel.apply(g.pom());
 		if (element instanceof MavenGoal g && isPluginEntry(g))
@@ -68,7 +79,13 @@ final class MavenGoalLabelProvider extends ColumnLabelProvider
 		if (element instanceof FavoriteNode.Group g)
 			return g.pom();
 		if (element instanceof FavoriteNode f)
-			return GoalDescriptions.describeEntry(GoalHistory.goalOf(f.entry()), GoalHistory.pomOf(f.entry()));
+		{
+			String goals = GoalHistory.goalOf(f.entry());
+			String tip = GoalDescriptions.describeEntry(goals, GoalHistory.pomOf(f.entry()));
+			// 이름을 붙이면 트리에서 명령이 보이지 않으므로 툴팁에서는 항상 보여 준다.
+			boolean hidden = favoriteName.apply(f.entry()) != null && !tip.contains("mvn " + goals);
+			return hidden ? "mvn " + goals + "\n" + tip : tip;
+		}
 		return element instanceof MavenGoal g ? GoalDescriptions.describe(g) : null;
 	}
 

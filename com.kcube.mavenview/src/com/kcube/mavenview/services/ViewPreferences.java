@@ -10,6 +10,7 @@ public final class ViewPreferences
 	private static final String PREFS_NODE = "com.kcube.mavenview";
 	private static final String PREF_USE_EXTERNAL_MVN = "useExternalMvn";
 	private static final String PREF_FAVORITES = "favoriteGoals";
+	private static final String PREF_FAVORITE_NAMES = "favoriteNames";
 	private static final String PREF_RECENT = "recentGoals";
 	private static final String PREF_OPT_SKIP_TESTS = "runOptions.skipTests";
 	private static final String PREF_OPT_OFFLINE = "runOptions.offline";
@@ -56,12 +57,14 @@ public final class ViewPreferences
 	{
 		IEclipsePreferences prefs = node();
 		history.load(prefs.get(PREF_FAVORITES, ""), prefs.get(PREF_RECENT, ""));
+		history.loadNames(prefs.get(PREF_FAVORITE_NAMES, ""));
 	}
 
 	public static void saveHistory(GoalHistory history)
 	{
 		IEclipsePreferences prefs = node();
 		prefs.put(PREF_FAVORITES, history.serializeFavorites());
+		prefs.put(PREF_FAVORITE_NAMES, history.serializeNames());
 		prefs.put(PREF_RECENT, history.serializeRecents());
 		flush(prefs, "favorites/recent goals");
 	}

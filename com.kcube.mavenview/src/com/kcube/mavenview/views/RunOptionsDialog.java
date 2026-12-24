@@ -4,8 +4,10 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import org.eclipse.jface.dialogs.Dialog;
+import org.eclipse.jface.dialogs.IDialogConstants;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
@@ -27,6 +29,13 @@ final class RunOptionsDialog extends Dialog
 	private final RunOptions initialOptions;
 	/** 이 pom에 선언된 프로파일 id들. 비어 있으면 선택 버튼을 비활성화한다. */
 	private final List<String> availableProfiles;
+	/** "즐겨찾기에 저장"을 눌렀을 때 지금 입력된 명령행을 받는 동작. */
+	private final Consumer<String> saveFavorite;
+	/** Debug 버튼으로 닫았는지 여부. */
+	private boolean debug;
+
+	private static final int SAVE_ID = IDialogConstants.CLIENT_ID + 1;
+	private static final int DEBUG_ID = IDialogConstants.CLIENT_ID + 2;
 
 	private Text goalsText;
 	private Button skipTests;
@@ -43,15 +52,18 @@ final class RunOptionsDialog extends Dialog
 	 * @param initialGoals Goals 입력란의 초기값
 	 * @param initialOptions 직전에 사용한 옵션(체크박스/입력란 초기값)
 	 * @param availableProfiles pom에 선언된 프로파일 id 목록(선택 대화상자에 표시)
+	 * @param saveFavorite 입력된 명령행을 즐겨찾기로 저장하는 동작
 	 */
 	RunOptionsDialog(
 		Shell parent,
 		String projectName,
 		String initialGoals,
 		RunOptions initialOptions,
-		List<String> availableProfiles)
+		List<String> availableProfiles,
+		Consumer<String> saveFavorite)
 	{
 		super(parent);
+		this.saveFavorite = saveFavorite;
 		this.projectName = projectName;
 		this.initialGoals = initialGoals;
 		this.initialOptions = initialOptions;
@@ -197,9 +209,46 @@ final class RunOptionsDialog extends Dialog
 		return b;
 	}
 
+	/** 즐겨찾기에 저장, 취소, 디버그, 실행 버튼을 만든다. */
+	@Override
+	protected void createButtonsForButtonBar(Composite parent)
+	{
+		createButton(parent, SAVE_ID, Messages.get("dialog.saveFavorite"), false);
+		createButton(parent, DEBUG_ID, Messages.get("menu.debug"), false);
+		createButton(parent, IDialogConstants.OK_ID, Messages.get("menu.run"), true);
+		createButton(parent, IDialogConstants.CANCEL_ID, IDialogConstants.CANCEL_LABEL, false);
+	}
+
+	/** 저장은 대화상자를 닫지 않는다. 저장한 뒤 바로 실행할 수도 있기 때문이다. */
+	@Override
+	protected void buttonPressed(int id)
+	{
+		if (id == SAVE_ID)
+		{
+			readInput();
+			if (!getCommandLine().isEmpty())
+				saveFavorite.accept(getCommandLine());
+		}
+		else if (id == DEBUG_ID)
+		{
+			debug = true;
+			okPressed();
+		}
+		else
+		{
+			super.buttonPressed(id);
+		}
+	}
+
 	/** 확인 시 입력값을 읽어 둔다(대화상자가 닫힌 뒤에는 컨트롤에 접근할 수 없으므로). */
 	@Override
 	protected void okPressed()
+	{
+		readInput();
+		super.okPressed();
+	}
+
+	private void readInput()
 	{
 		goals = goalsText.getText().trim();
 		options = new RunOptions(
@@ -208,7 +257,12 @@ final class RunOptionsDialog extends Dialog
 			updateSnapshots.getSelection(),
 			profilesText.getText().trim(),
 			extraText.getText().trim());
-		super.okPressed();
+	}
+
+	/** 실행 대신 디버그를 골랐는지 여부. */
+	boolean isDebug()
+	{
+		return debug;
 	}
 
 	/** 사용자가 입력한 옵션을 반환한다. */

@@ -23,18 +23,20 @@ import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 import org.eclipse.debug.core.DebugPlugin;
+import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfigurationType;
 import org.eclipse.debug.core.ILaunchConfigurationWorkingCopy;
 import org.eclipse.debug.core.ILaunchManager;
+import org.eclipse.debug.core.ILaunchesListener2;
 import org.eclipse.m2e.actions.MavenLaunchConstants;
 import org.eclipse.ui.console.ConsolePlugin;
 import org.eclipse.ui.console.IConsole;
 import org.eclipse.ui.console.IConsoleManager;
 import org.eclipse.ui.console.MessageConsole;
-import org.eclipse.ui.console.MessageConsoleStream;
 
 import com.kcube.mavenview.Messages;
 import com.kcube.mavenview.model.MavenGoal;
+import com.kcube.mavenview.services.BuildLog.Kind;
 
 /**
  * 트리에서 더블클릭한 goal을 실제로 실행하는 서비스.
@@ -67,13 +69,23 @@ public final class MavenExecutor
 	/** 실행 문자열(예: "clean install")로 직접 실행한다. 즐겨찾기/최근 실행 목록에서 다시 실행할 때 쓴다. */
 	public static void run(File pom, String goalString, boolean useExternalMvn)
 	{
+		run(pom, goalString, useExternalMvn, false);
+	}
+
+	/**
+	 * 실행 문자열로 실행한다.
+	 *
+	 * @param debug true면 Maven과, 빌드가 따로 띄우는 테스트/Spring Boot JVM을 Eclipse 디버거에 연결한다
+	 */
+	public static void run(File pom, String goalString, boolean useExternalMvn, boolean debug)
+	{
 		if (useExternalMvn)
 		{
-			runExternal(pom, goalString);
+			runExternal(pom, goalString, debug);
 		}
 		else
 		{
-			runEmbedded(pom, goalString);
+			runEmbedded(pom, goalString, debug);
 		}
 	}
 
@@ -81,29 +93,39 @@ public final class MavenExecutor
 	// 따라서 Eclipse에 내장된 Maven 런타임이 쓰이고, Console도 Eclipse가 직접 관리한다.
 	// launch()는 동기 호출이고 launch 전 빌드 등으로 오래 걸릴 수 있어 UI 스레드가 아니라 Job에서 부른다.
 	// 런치 진행 상황은 Eclipse가 자체 UI로 보여주므로 이 Job은 system Job으로 숨긴다.
-	private static void runEmbedded(File pom, String goalString)
+	private static void runEmbedded(File pom, String goalString, boolean debug)
 	{
 		Job job = new Job("Maven - " + goalString)
 		{
 			@Override
 			protected IStatus run(IProgressMonitor monitor)
 			{
+				ILaunch forks = null;
 				try
 				{
+					String goals = MavenSettings.withDefaultArgs(goalString, MavenSettings.defaultArgs());
+					if (debug)
+					{
+						// Maven 자신은 아래의 debug 모드 런치가 연결한다. 이 세션은 빌드가 따로 띄우는 JVM용이다.
+						int port = MavenDebug.freePort();
+						forks = MavenDebug.listen(port, "Maven Debug - " + goalString, monitor);
+						goals = MavenDebug.withForkArgs(goals, MavenDebug.agent(port));
+					}
 					ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
 					ILaunchConfigurationType type = launchManager.getLaunchConfigurationType(
 						MavenLaunchConstants.LAUNCH_CONFIGURATION_TYPE_ID);
 					String name = launchManager.generateLaunchConfigurationName(
-						"Maven - " + goalString.replaceAll("[\\\\/]", "_"));
+						MavenDebug.fileSafe("Maven - " + goalString));
 					ILaunchConfigurationWorkingCopy wc = type.newInstance(null, name);
 					wc.setAttribute(MavenLaunchConstants.ATTR_POM_DIR, pom.getParentFile().getAbsolutePath());
-					wc.setAttribute(
-						MavenLaunchConstants.ATTR_GOALS,
-						MavenSettings.withDefaultArgs(goalString, MavenSettings.defaultArgs()));
-					wc.launch(ILaunchManager.RUN_MODE, monitor);
+					wc.setAttribute(MavenLaunchConstants.ATTR_GOALS, goals);
+					ILaunch build = wc.launch(debug ? ILaunchManager.DEBUG_MODE : ILaunchManager.RUN_MODE, monitor);
+					if (forks != null)
+						closeWhenTerminated(forks, build);
 				}
 				catch (Exception e)
 				{
+					MavenDebug.close(forks);
 					PluginLog.log(IStatus.ERROR, "Failed to launch embedded Maven goal " + goalString, e);
 				}
 				return Status.OK_STATUS;
@@ -111,6 +133,52 @@ public final class MavenExecutor
 		};
 		job.setSystem(true);
 		job.schedule();
+	}
+
+	/** build 런치가 끝나면 forks 디버그 세션을 닫는다. */
+	private static void closeWhenTerminated(ILaunch forks, ILaunch build)
+	{
+		ILaunchManager manager = DebugPlugin.getDefault().getLaunchManager();
+		ILaunchesListener2 listener = new ILaunchesListener2()
+		{
+			@Override
+			public void launchesTerminated(ILaunch[] launches)
+			{
+				closeIfDone(launches);
+			}
+
+			@Override
+			public void launchesRemoved(ILaunch[] launches)
+			{
+				closeIfDone(launches);
+			}
+
+			private void closeIfDone(ILaunch[] launches)
+			{
+				if (List.of(launches).contains(build))
+				{
+					manager.removeLaunchListener(this);
+					MavenDebug.close(forks);
+				}
+			}
+
+			@Override
+			public void launchesAdded(ILaunch[] launches)
+			{
+			}
+
+			@Override
+			public void launchesChanged(ILaunch[] launches)
+			{
+			}
+		};
+		manager.addLaunchListener(listener);
+		// 리스너를 달기 전에 이미 끝났거나, 시작 전에 취소돼 프로세스가 없으면 종료 이벤트가 오지 않는다.
+		if (build.isTerminated() || !build.hasChildren())
+		{
+			manager.removeLaunchListener(listener);
+			MavenDebug.close(forks);
+		}
 	}
 
 	/**
@@ -230,13 +298,13 @@ public final class MavenExecutor
 	}
 
 	// 외부 Maven(설정에서 끄지 않았으면 프로젝트의 mvnw 우선, 없으면 preference/PATH의 mvn)을 호출해 실행한다.
-	private static void runExternal(File pom, String goalString)
+	private static void runExternal(File pom, String goalString, boolean debug)
 	{
 		String runKey = pom.getAbsolutePath() + "\t" + goalString;
 		// 실행마다 콘솔을 보여준다. 같은 이름의 콘솔이 있으면 비우고 재사용해 콘솔이 무한정 늘지 않게 한다.
 		MessageConsole console = consoleFor("Maven - " + goalString);
 		ConsolePlugin.getDefault().getConsoleManager().showConsoleView(console);
-		ExternalMvnJob job = new ExternalMvnJob(console, pom, goalString, runKey);
+		ExternalMvnJob job = new ExternalMvnJob(console, pom, goalString, runKey, debug);
 		// 검사와 등록을 한 번에 해서(원자적) 거의 동시에 두 번 눌러도 하나만 시작한다.
 		if (RUNNING.putIfAbsent(runKey, job) != null)
 		{
@@ -255,17 +323,17 @@ public final class MavenExecutor
 		private final MessageConsole console;
 		private final File pom;
 		private final String goalString;
-		private final String runKey;
+		private final boolean debug;
 		private volatile Process process;
 		private volatile boolean cancelled;
 
-		ExternalMvnJob(MessageConsole console, File pom, String goalString, String runKey)
+		ExternalMvnJob(MessageConsole console, File pom, String goalString, String runKey, boolean debug)
 		{
 			super("Maven - " + goalString);
 			this.console = console;
 			this.pom = pom;
 			this.goalString = goalString;
-			this.runKey = runKey;
+			this.debug = debug;
 			// 정상 종료, 오류, 시작 전 취소 어느 경우든 Job이 끝나면 자리를 비운다.
 			addJobChangeListener(new JobChangeAdapter()
 			{
@@ -280,7 +348,9 @@ public final class MavenExecutor
 		@Override
 		protected IStatus run(IProgressMonitor monitor)
 		{
-			try (MessageConsoleStream out = console.newMessageStream())
+			long startedAt = System.nanoTime();
+			ILaunch debugSession = null;
+			try (BuildConsole out = new BuildConsole(console))
 			{
 				String loginShellPath = loginShellPath();
 
@@ -302,7 +372,16 @@ public final class MavenExecutor
 				command.add("-f");
 				command.add(pom.getAbsolutePath());
 				// goalString은 "clean install -DskipTests"처럼 옵션이 섞인 명령행일 수 있어 인자별로 나눠 전달한다.
-				command.addAll(RunOptions.tokenize(MavenSettings.withDefaultArgs(goalString, MavenSettings.defaultArgs())));
+				String goals = MavenSettings.withDefaultArgs(goalString, MavenSettings.defaultArgs());
+				String agent = null;
+				if (debug)
+				{
+					int port = MavenDebug.freePort();
+					debugSession = MavenDebug.listen(port, getName(), monitor);
+					agent = MavenDebug.agent(port);
+					goals = MavenDebug.withForkArgs(goals, agent);
+				}
+				command.addAll(RunOptions.tokenize(goals));
 
 				ProcessBuilder pb = new ProcessBuilder(command);
 				pb.directory(pom.getParentFile());
@@ -314,6 +393,8 @@ public final class MavenExecutor
 				String javaHome = MavenSettings.javaHome();
 				if (!javaHome.isEmpty())
 					pb.environment().put("JAVA_HOME", javaHome);
+				if (agent != null)
+					pb.environment().merge("MAVEN_OPTS", agent, (opts, a) -> opts + " " + a);
 				Process started = pb.start();
 				process = started;
 				if (cancelled)
@@ -327,14 +408,18 @@ public final class MavenExecutor
 						out.println(line);
 				}
 				int exit = started.waitFor();
-				out.println(Messages.get(cancelled ? "console.cancelled" : "console.finished", exit));
+				long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+				if (cancelled)
+					out.println(Kind.WARNING, Messages.get("console.cancelled"));
+				else
+					finished(out, exit, elapsed);
 				return cancelled ? Status.CANCEL_STATUS : Status.OK_STATUS;
 			}
 			catch (Exception e)
 			{
-				try (MessageConsoleStream err = console.newMessageStream())
+				try (BuildConsole err = new BuildConsole(console))
 				{
-					err.println(Messages.get("console.error", e.getMessage()));
+					err.println(Kind.ERROR, Messages.get("console.error", e.getMessage()));
 				}
 				catch (Exception ignored)
 				{
@@ -342,6 +427,23 @@ public final class MavenExecutor
 				}
 				PluginLog.log(IStatus.WARNING, "Failed to run external Maven goal " + goalString, e);
 				return Status.OK_STATUS;
+			}
+			finally
+			{
+				MavenDebug.close(debugSession);
+			}
+		}
+
+		/** 결과를 콘솔에 남기고, 오래 걸린 빌드면 다른 일을 하던 사용자가 알 수 있게 알림도 띄운다. */
+		private void finished(BuildConsole out, int exit, long elapsed)
+		{
+			String time = BuildLog.duration(elapsed);
+			out.println(exit == 0 ? Kind.SUCCESS : Kind.ERROR, Messages.get("console.finished", exit, time));
+			if (elapsed >= NOTIFY_AFTER_MS && MavenSettings.notifyWhenDone())
+			{
+				BuildConsole.notify(
+					Messages.get(exit == 0 ? "notify.success" : "notify.failure"),
+					MavenPomParser.artifactIdOf(pom) + " : " + GoalLabels.shorten(goalString) + "\n" + time);
 			}
 		}
 
@@ -360,6 +462,9 @@ public final class MavenExecutor
 			terminate(p, STOP_GRACE_SECONDS, false);
 		}
 	}
+
+	/** 이 시간 이상 걸린 빌드만 완료 알림을 띄운다. 짧은 빌드는 결과를 보고 있을 때가 많아 방해만 된다. */
+	private static final long NOTIFY_AFTER_MS = 10_000;
 
 	/** 이 플러그인이 만든 콘솔의 최대 개수. Run with Options의 자유 입력으로 goal 문자열이 계속 달라져도 콘솔이 무한히 늘지 않게 한다. */
 	private static final int MAX_CONSOLES = 10;
@@ -381,6 +486,7 @@ public final class MavenExecutor
 		if (existing != null)
 			return existing;
 		MessageConsole console = new MessageConsole(name, null);
+		BuildConsole.linkSources(console);
 		manager.addConsoles(new IConsole[] {console});
 		OWN_CONSOLES.put(name, console);
 		Set<MessageConsole> busy = new HashSet<>();

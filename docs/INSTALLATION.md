@@ -73,6 +73,12 @@
 
 **pom.xml / 폴더 / 터미널 열기**: 노드 우클릭 → `Open pom.xml`, `Open Folder`, `Open in Terminal`. 플러그인이나 execution 노드에서 열면 pom.xml의 해당 선언 줄로 이동합니다.
 
+**디버그 실행**: 우클릭 → `Debug`(또는 `Run with Options...`의 `Debug`). Maven 자신뿐 아니라 테스트(surefire/failsafe)와 `spring-boot:run`이 따로 띄우는 JVM도 Eclipse 디버거에 연결됩니다. pom.xml에 surefire의 `debugForkedProcess`나 Spring Boot의 `jvmArguments`를 직접 적어 두었다면 그 값이 우선하여 연결되지 않을 수 있습니다.
+
+**즐겨찾기 이름과 편집**: 즐겨찾기 우클릭 → `Edit Favorite...`에서 이름과 명령(goal, 옵션)을 바꿉니다. `Run with Options...`의 `Save to Favorites...`는 지금 고른 옵션까지 함께 즐겨찾기로 저장합니다.
+
+**외부 mvn 콘솔**: 오류, 경고, 성공 여부를 색으로 구분하고, 컴파일 오류의 `파일:[줄,열]`을 누르면 해당 소스 줄로 이동합니다. 10초 이상 걸린 빌드가 끝나면 알림이 뜹니다(환경 설정에서 끌 수 있음).
+
 **환경 설정**: `Preferences > Maven > Maven Goals`(뷰 메뉴의 `Preferences...`로도 열림)에서 Maven 실행 파일, 외부 mvn용 `JAVA_HOME`, `mvnw` 우선 사용 여부, 모든 실행에 덧붙일 기본 인자(예: `-ntp`)를 지정합니다. 경로를 비워 두면 자동으로 찾습니다.
 
 **언어**: 기본은 영어이며, Eclipse를 한국어/일본어/중국어(간체) 환경(OS 언어 또는 `-nl ko`, `-nl ja`, `-nl zh`)으로 실행하면 메뉴/툴팁/대화상자가 해당 언어로 표시됩니다.

@@ -12,6 +12,9 @@ Eclipse Plug-in for displaying Maven lifecycle phases and plugin goals in an Ant
 - Select several goals of a project and run them as one build (e.g. `mvn clean package`)
 - Right-click a node to open its `pom.xml` (jumps to the plug-in or execution), its folder or a terminal there
 - Run Maven through the local `mvn` executable
+- Debug goals: Maven itself, tests (Surefire/Failsafe) and `spring-boot:run` connect to the Eclipse debugger
+- Name and edit favorites, or save a command from *Run with Options* (e.g. "dev build" = `clean install -DskipTests -Pdev`)
+- Colored console for external `mvn`, clickable compiler errors, and a notification when a long build finishes
 - Set the Maven executable, `JAVA_HOME` and default arguments in *Preferences > Maven > Maven Goals*
 - Output Maven stdout/stderr to an Eclipse Console
 - Reload changed `pom.xml` files automatically, or all of them with *Refresh All* (Cmd/Ctrl+Shift+F5)

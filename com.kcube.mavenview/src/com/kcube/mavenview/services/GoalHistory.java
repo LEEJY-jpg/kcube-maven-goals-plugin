@@ -2,9 +2,11 @@ package com.kcube.mavenview.services;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -25,6 +27,8 @@ public final class GoalHistory
 
 	private final Set<String> favorites = new LinkedHashSet<>();
 	private final LinkedList<String> recents = new LinkedList<>();
+	/** 사용자가 이름을 붙인 즐겨찾기: 항목 → 이름. 이름이 없는 즐겨찾기는 들어 있지 않다. */
+	private final Map<String, String> names = new HashMap<>();
 
 	/** pom 경로와 goal 명령행으로 항목 문자열을 만든다. */
 	public static String entry(String pomPath, String goal)
@@ -68,9 +72,44 @@ public final class GoalHistory
 	public boolean toggleFavorite(String entry)
 	{
 		if (favorites.remove(entry))
+		{
+			names.remove(entry);
 			return false;
+		}
 		favorites.add(entry);
 		return true;
+	}
+
+	/** 즐겨찾기에 붙인 이름. 없으면 null. */
+	public String nameOf(String entry)
+	{
+		return names.get(entry);
+	}
+
+	/**
+	 * 즐겨찾기를 저장한다. 이미 있던 항목(old)을 고치는 것이면 목록에서의 자리를 유지하고, 새 항목이면 맨 뒤에 더한다. 고친 결과가 다른
+	 * 즐겨찾기와 같아지면 하나로 합친다.
+	 *
+	 * @param old 고칠 항목. 새로 추가하는 것이면 null
+	 * @param name 표시할 이름. 비어 있으면 이름 없이 저장한다
+	 */
+	public void putFavorite(String old, String entry, String name)
+	{
+		if (old != null && !old.equals(entry) && favorites.contains(old))
+		{
+			names.remove(old);
+			List<String> order = new ArrayList<>(favorites);
+			order.remove(entry);
+			order.set(order.indexOf(old), entry);
+			favorites.clear();
+			favorites.addAll(order);
+		}
+		favorites.add(entry);
+		String clean = name == null ? "" : name.replaceAll("\\s+", " ").trim();
+		if (clean.isEmpty())
+			names.remove(entry);
+		else
+			names.put(entry, clean);
 	}
 
 	/** 최근 실행 맨 앞에 추가한다. 중복은 하나로 합치고 {@value #MAX_RECENT}개를 넘는 오래된 항목은 버린다. */
@@ -96,6 +135,7 @@ public final class GoalHistory
 	public boolean prune(Predicate<String> pomExists)
 	{
 		boolean a = favorites.removeIf(e -> !pomExists.test(pomOf(e)));
+		names.keySet().retainAll(favorites);
 		boolean b = recents.removeIf(e -> !pomExists.test(pomOf(e)));
 		return a || b;
 	}
@@ -113,6 +153,9 @@ public final class GoalHistory
 		List<String> oldRecents = new ArrayList<>(recents);
 		favorites.clear();
 		oldFavorites.forEach(e -> favorites.add(mapEntry.apply(e)));
+		Map<String, String> oldNames = new HashMap<>(names);
+		names.clear();
+		oldNames.forEach((e, name) -> names.put(mapEntry.apply(e), name));
 		recents.clear();
 		for (String e : oldRecents)
 		{
@@ -137,6 +180,27 @@ public final class GoalHistory
 				recents.add(e);
 		}
 		trimRecents();
+	}
+
+	/** 저장된 이름 목록("항목 + TAB + 이름", 개행으로 구분)을 읽는다. {@link #load} 다음에 부른다. 즐겨찾기에 없는 항목은 무시한다. */
+	public void loadNames(String text)
+	{
+		names.clear();
+		for (String line : split(text))
+		{
+			int i = line.lastIndexOf(ENTRY_SEP);
+			String entry = line.substring(0, i);
+			if (favorites.contains(entry) && i + 1 < line.length())
+				names.put(entry, line.substring(i + 1));
+		}
+	}
+
+	/** 즐겨찾기 이름을 저장용 문자열로 만든다. */
+	public String serializeNames()
+	{
+		return String.join(
+			LIST_SEP,
+			favorites.stream().filter(names::containsKey).map(e -> e + ENTRY_SEP + names.get(e)).toList());
 	}
 
 	/** 즐겨찾기를 저장용 문자열로 만든다. */

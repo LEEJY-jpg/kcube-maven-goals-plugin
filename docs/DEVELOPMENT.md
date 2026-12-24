@@ -165,6 +165,11 @@ src/com/kcube/mavenview/
 - **여러 goal 실행**(`GoalBatch`): 선택한 goal을 pom별로 트리 순서대로 이어 붙여 한 번에 실행하고, 합쳐진 명령이 최근 실행에 남는다. pom이 둘 이상이면 확인 후 동시에 실행한다(순서 보장 없음).
 - **설정 페이지**(`MavenGoalsPreferencePage`, `MavenSettings`): `maven.executable`, `maven.javaHome`(외부 mvn 전용), `maven.useWrapper`(기본 true), `maven.defaultArgs`(외부/내장 공통). 기본 인자는 실행 직전에 붙이므로 즐겨찾기/최근 실행 항목에는 저장되지 않는다.
 
+### 20. 디버그 실행 / 즐겨찾기 편집 / 콘솔 개선
+- **디버그**(`MavenDebug`): JVM마다 포트를 열고 붙는 대신, Eclipse가 Remote Java Application의 Socket Listen(`connectionLimit=0`)으로 기다리고 JVM들이 `server=n`으로 접속해 온다. 외부 mvn은 `MAVEN_OPTS`로, 테스트와 Spring Boot는 `maven.surefire.debug`, `maven.failsafe.debug`, `spring-boot.run.jvmArguments`로 인자를 넘긴다. 내장 Maven 자신은 debug 모드 런치가 연결하고, 이 세션은 포크된 JVM만 맡는다. 빌드가 끝나면 세션을 닫는다. 소스는 워크스페이스의 모든 Java 프로젝트에서 찾는다.
+- **즐겨찾기 이름**(`GoalHistory.names`, `FavoriteDialog`): 기존 `favoriteGoals` 형식은 그대로 두고 이름만 `favoriteNames`에 "항목 TAB 이름"으로 따로 저장해 이전 버전과 호환된다.
+- **콘솔**(`BuildLog`, `BuildConsole`): 줄 종류별 스트림에 색을 주고 `IPatternMatchListener`로 컴파일 오류에 링크를 건다. 편집기는 views 쪽 일이라 뷰가 `setSourceOpener`로 등록한다. 완료 알림은 `NotificationPopup`(10초 이상, `maven.notifyWhenDone`).
+
 ## 현재 Require-Bundle 의존성
 
 ```
@@ -176,6 +181,8 @@ org.eclipse.ui.ide
 org.eclipse.ui.workbench.texteditor (편집기 줄 이동)
 org.eclipse.text
 org.eclipse.core.filesystem
+org.eclipse.jface.notifications (빌드 완료 알림)
+org.eclipse.jdt.core, org.eclipse.jdt.launching (디버그 세션)
 org.eclipse.ui.console
 org.eclipse.debug.core
 org.eclipse.m2e.launching   (내장 Maven 런치, m2e.actions 패키지는 m2e 내부 API 표시(x-internal)라 향후 버전 변경 시 깨질 수 있음)
