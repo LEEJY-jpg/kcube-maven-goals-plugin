@@ -4,7 +4,7 @@
 # 사용법:
 #   ./build.sh                 dist/ 에 jar 빌드
 #   ./build.sh --install       빌드 후 ECLIPSE_HOME 의 dropins 에 설치
-#   ./build.sh --test          단위 테스트(test/)만 컴파일해서 실행 (JUnit 5, Eclipse 번들 사용)
+#   ./build.sh --test          단위 테스트(test/)만 컴파일해서 실행 (ECLIPSE_HOME 의 JUnit 번들 사용)
 #
 # 환경변수(생략 시 자동 탐지):
 #   ECLIPSE_HOME  Eclipse.app/Contents/Eclipse 경로 (컴파일 클래스패스 + 설치 대상)
@@ -36,7 +36,17 @@ trap 'rm -rf "$BUILD"' EXIT
 # 크기 0인 손상된 jar 는 제외한다.
 CP="$(find "$ECLIPSE_HOME/plugins" -name '*.jar' -size +0 | tr '\n' ':')"
 if [ "${1:-}" = "--test" ]; then
-	JUNIT_CP="$(find "$ECLIPSE_HOME/plugins" \( -name 'org.junit.jupiter.*.jar' -o -name 'org.junit.platform.*.jar' -o -name 'org.opentest4j_*.jar' -o -name 'org.apiguardian_*.jar' \) -size +0 | tr '\n' ':')"
+	# 최근 Eclipse 에는 JUnit 5 와 6 이 함께 들어 있다. 섞이면 NoSuchMethodError 로 모두 실패하므로 한 버전만 골라 쓴다(5 우선).
+	# 번들 이름은 junit-jupiter-api_5.14.1.jar 또는 org.junit.jupiter.api_5.9.3.jar 형태다.
+	JUNIT_VERSIONS="$(echo "$CP" | tr ':' '\n' | sed -nE 's#.*/(org\.)?junit[-.]jupiter[-.]api_([0-9]+\.[0-9]+)\.[^/]*\.jar$#\2#p' | sort -t. -k1,1n -k2,2n)"
+	JUPITER="$(echo "$JUNIT_VERSIONS" | sed -n '/^5\./p' | tail -1)"
+	JUPITER="${JUPITER:-$(echo "$JUNIT_VERSIONS" | tail -1)}"
+	[ -n "$JUPITER" ] || { echo "ECLIPSE_HOME 에 JUnit 5 이상이 없습니다: $ECLIPSE_HOME"; exit 1; }
+	# JUnit 5.N 의 platform 번들은 1.N 이고, 6 부터는 버전이 같다.
+	PLATFORM="$JUPITER"; [ "${JUPITER%%.*}" = 5 ] && PLATFORM="1.${JUPITER#*.}"
+	JUNIT_CP="$(find "$ECLIPSE_HOME/plugins" \( -name "*junit[-.]jupiter[-.]*_$JUPITER.*.jar" -o -name "*junit[-.]platform[-.]*_$PLATFORM.*.jar" \) -size +0 | tr '\n' ':')"
+	CP="$(echo "$CP" | tr ':' '\n' | sed -E '/\/(org\.)?junit[-.](jupiter|platform|vintage)[-.][^/]*$/d' | tr '\n' ':')"
+	echo "JUnit $JUPITER"
 	echo "compile main + test ..."
 	"$JAVAC" --release 17 -encoding UTF-8 -cp "$CP$JUNIT_CP" -d "$BUILD" $(find src test -name '*.java')
 	(cd src && find . -type f ! -name '*.java' -exec sh -c 'mkdir -p "$1/$(dirname "$2")" && cp "$2" "$1/$2"' _ "$BUILD" {} \;)
