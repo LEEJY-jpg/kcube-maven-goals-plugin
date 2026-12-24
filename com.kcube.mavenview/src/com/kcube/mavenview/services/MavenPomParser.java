@@ -233,7 +233,7 @@ public final class MavenPomParser
 	}
 
 	/** groupId를 생략한 플러그인 선언이 속하는 Maven 기본 플러그인 그룹. */
-	private static final String DEFAULT_GROUP = "org.apache.maven.plugins";
+	static final String DEFAULT_GROUP = "org.apache.maven.plugins";
 
 	/** pom에 선언하지 않아도 packaging 때문에 빌드에 쓰이는 플러그인. 그 goal(예: war:exploded)을 보여 주려고 선언이 없으면 노드를 만든다. */
 	private static final java.util.Map<String, String> PACKAGING_PLUGINS = java.util.Map.of(

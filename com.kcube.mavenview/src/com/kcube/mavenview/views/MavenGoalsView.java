@@ -14,6 +14,7 @@ import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.action.Action;
+import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
 import org.eclipse.jface.action.Separator;
 import org.eclipse.jface.viewers.AbstractTreeViewer;
@@ -40,11 +41,13 @@ import org.eclipse.swt.widgets.Text;
 import org.eclipse.ui.IMemento;
 import org.eclipse.ui.IViewSite;
 import org.eclipse.ui.PartInitException;
+import org.eclipse.ui.dialogs.PreferencesUtil;
 import org.eclipse.ui.part.ViewPart;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
 
 import com.kcube.mavenview.model.MavenGoal;
 import com.kcube.mavenview.Messages;
+import com.kcube.mavenview.services.GoalBatch;
 import com.kcube.mavenview.services.GoalFilter;
 import com.kcube.mavenview.services.GoalHistory;
 import com.kcube.mavenview.services.GoalLabels;
@@ -92,6 +95,8 @@ public final class MavenGoalsView extends ViewPart
 	private Runnable pendingPrune;
 	/** 사라진 pom 정리를 실행할 때까지 기다리는 지연(ms). 연속 포커스를 하나로 합친다. */
 	private static final int PRUNE_DELAY_MS = 500;
+	/** 여러 프로젝트 실행 확인 창에 나열할 최대 항목 수. */
+	private static final int MAX_CONFIRM_LINES = 10;
 	/** true면 외부 mvn 프로세스로, false면 Eclipse 내장 Maven(m2e)으로 goal을 실행한다. 툴바 체크박스와 연동. */
 	private boolean useExternalMvn;
 	/** 즐겨찾기와 최근 실행 목록. */
@@ -650,6 +655,10 @@ public final class MavenGoalsView extends ViewPart
 				ViewPreferences.setUseExternalMvn(value);
 			}
 		}, createFavoritesAction());
+		// 뷰 메뉴(⋮)에서 설정 페이지를 바로 연다.
+		getViewSite().getActionBars().getMenuManager().add(action(Messages.get("menu.preferences"), () ->
+			PreferencesUtil.createPreferenceDialogOn(
+				viewer.getControl().getShell(), MavenGoalsPreferencePage.ID, null, null).open()));
 	}
 
 	/**
@@ -658,7 +667,11 @@ public final class MavenGoalsView extends ViewPart
 	 */
 	private void activateSelected()
 	{
-		if (viewer.getSelection() instanceof IStructuredSelection ss
+		if (isMultiSelection() && !selectedEntries().isEmpty())
+		{
+			runSelectedGoal();
+		}
+		else if (viewer.getSelection() instanceof IStructuredSelection ss
 			&& (ss.getFirstElement() == FavoriteNode.Folder.INSTANCE || ss.getFirstElement() instanceof FavoriteNode.Group))
 		{
 			Object node = ss.getFirstElement();
@@ -677,28 +690,45 @@ public final class MavenGoalsView extends ViewPart
 		}
 	}
 
+	/** 선택된 노드들 중 실행 가능한 것(goal, 즐겨찾기 항목)의 실행 항목을 pom별로 하나씩 묶어 반환한다. 폴더성 노드는 무시한다. */
+	private List<String> selectedEntries()
+	{
+		List<String> entries = new ArrayList<>();
+		if (viewer.getSelection() instanceof IStructuredSelection ss)
+		{
+			for (Object o : ss.toArray())
+			{
+				if (o instanceof FavoriteNode f)
+					entries.add(f.entry());
+				else if (o instanceof MavenGoal g && g.getGoal() != null && g.resolvePomFile() != null)
+					entries.add(entry(g.resolvePomFile(), g));
+			}
+		}
+		return GoalBatch.combine(entries);
+	}
+
+	/** 트리에서 노드를 둘 이상 선택했는지 여부. */
+	private boolean isMultiSelection()
+	{
+		return viewer.getSelection() instanceof IStructuredSelection ss && ss.size() > 1;
+	}
+
 	/**
-	 * 현재 트리에서 선택된 노드가 실행 가능한 goal이면 실행한다. 더블클릭과 Run 툴바 버튼이 공유하는 로직.
+	 * 선택된 goal을 실행한다. 더블클릭과 Run 툴바 버튼이 공유하는 로직. 같은 프로젝트의 goal을 여러 개 선택했으면 트리 순서대로 이어 붙여 한 번에
+	 * 실행하고(예: mvn clean package), 여러 프로젝트에 걸쳐 있으면 확인을 받은 뒤 프로젝트마다 따로 실행한다.
 	 */
 	private void runSelectedGoal()
 	{
-		FavoriteNode favorite = selectedFavorite();
-		if (favorite != null)
+		List<String> entries = selectedEntries();
+		if (entries.size() > 1 && !MessageDialog.openConfirm(viewer.getControl().getShell(),
+			Messages.get("run.confirm.title"),
+			Messages.get("run.confirm.message", entries.size())
+				+ "\n\n" + String.join("\n", entries.stream().limit(MAX_CONFIRM_LINES).map(this::entryLabel).toList())
+				+ (entries.size() > MAX_CONFIRM_LINES ? "\n..." : "")))
 		{
-			runEntry(favorite.entry());
 			return;
 		}
-		if (viewer.getSelection() instanceof IStructuredSelection ss
-			&& ss.getFirstElement() instanceof MavenGoal g
-			&& g.getGoal() != null)
-		{
-			File pom = g.resolvePomFile();
-			if (pom != null)
-			{
-				addRecent(entry(pom, g));
-				MavenExecutor.run(pom, g, useExternalMvn);
-			}
-		}
+		entries.forEach(this::runEntry);
 	}
 
 	/** 트리에서 선택된 즐겨찾기 항목. 선택이 즐겨찾기 항목이 아니면 null. */
@@ -841,13 +871,17 @@ public final class MavenGoalsView extends ViewPart
 	private void runWithOptions(MavenGoal g)
 	{
 		File pom = g.resolvePomFile();
-		if (pom == null)
-			return;
+		if (pom != null)
+			runWithOptions(pom, g.getName(), g.getType() == MavenGoal.Type.PROJECT ? "clean install" : MavenExecutor.goalString(g));
+	}
+
+	/** 대화상자를 title과 initialGoals로 열고, 확인하면 pom에 대해 실행한다. */
+	private void runWithOptions(File pom, String title, String initialGoals)
+	{
 		RunOptions last = ViewPreferences.loadRunOptions();
-		String initialGoals = g.getType() == MavenGoal.Type.PROJECT ? "clean install" : MavenExecutor.goalString(g);
 		RunOptionsDialog dialog = new RunOptionsDialog(
 			viewer.getControl().getShell(),
-			g.getName(),
+			title,
 			initialGoals,
 			last,
 			MavenPomParser.profileIds(pom));
@@ -868,6 +902,11 @@ public final class MavenGoalsView extends ViewPart
 		MenuManager manager = new MenuManager();
 		manager.setRemoveAllWhenShown(true);
 		manager.addMenuListener(m -> {
+			if (isMultiSelection())
+			{
+				fillMultiSelectionMenu(m);
+				return;
+			}
 			FavoriteNode favorite = selectedFavorite();
 			if (favorite != null)
 			{
@@ -928,8 +967,61 @@ public final class MavenGoalsView extends ViewPart
 					}
 				});
 			}
+			addOpenActions(m, g);
 		});
 		viewer.getControl().setMenu(manager.createContextMenu(viewer.getControl()));
+	}
+
+	/** 여러 노드를 선택했을 때의 우클릭 메뉴. 한 프로젝트의 goal들이면 합쳐진 명령을 그대로 보여 주고 옵션 실행/즐겨찾기도 제공한다. */
+	private void fillMultiSelectionMenu(IMenuManager m)
+	{
+		List<String> entries = selectedEntries();
+		if (!entries.isEmpty())
+		{
+			String label = entries.size() == 1
+				? Messages.get("menu.runCombined", GoalLabels.shorten(GoalHistory.goalOf(entries.get(0))))
+				: Messages.get("menu.runProjects", entries.size());
+			m.add(action(menuText(label), this::runSelectedGoal));
+		}
+		if (entries.size() == 1)
+		{
+			String entry = entries.get(0);
+			String goals = GoalHistory.goalOf(entry);
+			m.add(action(Messages.get("menu.runWithOptions"), () -> runWithOptions(
+				registry.fileOf(GoalHistory.pomOf(entry)), projectLabel(GoalHistory.pomOf(entry)), goals)));
+			m.add(action(
+				Messages.get(history.isFavorite(entry) ? "favorites.remove" : "favorites.add"),
+				() -> toggleFavorite(entry)));
+		}
+		if (viewer.getSelection() instanceof IStructuredSelection ss
+			&& Arrays.stream(ss.toArray()).allMatch(o -> o instanceof MavenGoal g && g.getType() == MavenGoal.Type.PROJECT))
+		{
+			m.add(action(Messages.get("menu.remove"), this::removeSelected));
+		}
+	}
+
+	/** 노드가 속한 pom.xml과 그 폴더를 여는 메뉴를 추가한다. */
+	private void addOpenActions(IMenuManager m, MavenGoal g)
+	{
+		if (g.resolvePomFile() == null)
+			return;
+		m.add(new Separator());
+		m.add(action(Messages.get("menu.openPom"), () -> PomOpener.openPom(getSite().getPage(), g)));
+		m.add(action(Messages.get("menu.openFolder"), () -> PomOpener.openFolder(getSite().getPage(), g)));
+		m.add(action(Messages.get("menu.openTerminal"), () -> PomOpener.openTerminal(getSite().getPage(), g)));
+	}
+
+	/** 누르면 body를 실행하는 메뉴 Action을 만든다. */
+	private static Action action(String text, Runnable body)
+	{
+		return new Action(text)
+		{
+			@Override
+			public void run()
+			{
+				body.run();
+			}
+		};
 	}
 
 	/** 선택한 goal이 즐겨찾기면 채워진 별, 아니면 빈 별 아이콘을 툴바 버튼에 표시한다. */

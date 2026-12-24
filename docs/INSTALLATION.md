@@ -69,6 +69,12 @@
 
 **Run with Options**: 노드 우클릭 → `Run with Options...`에서 goal 수정, 프로파일(`-P`), `-DskipTests`, `-o`, `-U`, 추가 인자를 지정해 실행합니다. 프로젝트 노드에서도 쓸 수 있습니다(기본 `clean install`).
 
+**여러 goal 한 번에 실행**: Cmd/Ctrl 또는 Shift로 goal을 여러 개 선택하고 Enter, ▶ Run 또는 우클릭 → `Run: ...`을 누르면 트리 순서대로 이어 붙여 한 번에 실행합니다(예: `clean package`). 여러 프로젝트에 걸쳐 선택하면 확인 후 프로젝트마다 별도의 빌드를 동시에 시작합니다.
+
+**pom.xml / 폴더 / 터미널 열기**: 노드 우클릭 → `Open pom.xml`, `Open Folder`, `Open in Terminal`. 플러그인이나 execution 노드에서 열면 pom.xml의 해당 선언 줄로 이동합니다.
+
+**환경 설정**: `Preferences > Maven > Maven Goals`(뷰 메뉴의 `Preferences...`로도 열림)에서 Maven 실행 파일, 외부 mvn용 `JAVA_HOME`, `mvnw` 우선 사용 여부, 모든 실행에 덧붙일 기본 인자(예: `-ntp`)를 지정합니다. 경로를 비워 두면 자동으로 찾습니다.
+
 **언어**: 기본은 영어이며, Eclipse를 한국어/일본어/중국어(간체) 환경(OS 언어 또는 `-nl ko`, `-nl ja`, `-nl zh`)으로 실행하면 메뉴/툴팁/대화상자가 해당 언어로 표시됩니다.
 
 **멀티 모듈**: 부모 pom을 등록하면 `<modules>`에 선언된 하위 모듈이 `Modules` 폴더 아래에 프로젝트로 함께 표시됩니다.

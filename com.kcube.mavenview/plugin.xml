@@ -13,6 +13,14 @@
          restorable="true"/>
    </extension>
 
+   <extension point="org.eclipse.ui.preferencePages">
+      <page
+         category="org.eclipse.m2e.core.preferences.Maven2PreferencePage"
+         class="com.kcube.mavenview.views.MavenGoalsPreferencePage"
+         id="com.kcube.mavenview.preferences"
+         name="%preferences.name"/>
+   </extension>
+
    <extension point="org.eclipse.ui.commands">
       <command
          id="com.kcube.mavenview.commands.refresh"

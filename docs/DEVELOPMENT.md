@@ -160,6 +160,11 @@ src/com/kcube/mavenview/
 - 히스토리·즐겨찾기 라벨(`GoalLabels.shorten`)도 같은 규칙을 써서 트리와 모양이 어긋나지 않게 함(기존 `antrun › js:run` 형태 폐지).
 - 실행 문자열(`group:artifact:goal@id`)은 그대로이며 표시 이름만 바뀐다. 노드 이름이 바뀌므로 저장된 execution 노드의 펼침 상태는 한 번 초기화된다.
 
+### 19. pom 열기 / 여러 goal 실행 / 설정 페이지
+- **열기 메뉴**(`PomOpener`): pom.xml은 워크스페이스 파일이면 그 파일로, 아니면 외부 파일로 연다. `PomLocator`가 StAX로 `<plugin>`/`<execution>` 줄 번호를 찾고, m2e POM 편집기는 소스 페이지를 앞으로 꺼내 이동한다. packaging 때문에 표시된 플러그인처럼 선언이 없으면 파일만 연다. 터미널은 macOS `Terminal`, Windows `cmd`, Linux `x-terminal-emulator`.
+- **여러 goal 실행**(`GoalBatch`): 선택한 goal을 pom별로 트리 순서대로 이어 붙여 한 번에 실행하고, 합쳐진 명령이 최근 실행에 남는다. pom이 둘 이상이면 확인 후 동시에 실행한다(순서 보장 없음).
+- **설정 페이지**(`MavenGoalsPreferencePage`, `MavenSettings`): `maven.executable`, `maven.javaHome`(외부 mvn 전용), `maven.useWrapper`(기본 true), `maven.defaultArgs`(외부/내장 공통). 기본 인자는 실행 직전에 붙이므로 즐겨찾기/최근 실행 항목에는 저장되지 않는다.
+
 ## 현재 Require-Bundle 의존성
 
 ```
@@ -168,6 +173,9 @@ org.eclipse.core.runtime
 org.eclipse.core.resources
 org.eclipse.jface
 org.eclipse.ui.ide
+org.eclipse.ui.workbench.texteditor (편집기 줄 이동)
+org.eclipse.text
+org.eclipse.core.filesystem
 org.eclipse.ui.console
 org.eclipse.debug.core
 org.eclipse.m2e.launching   (내장 Maven 런치, m2e.actions 패키지는 m2e 내부 API 표시(x-internal)라 향후 버전 변경 시 깨질 수 있음)

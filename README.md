@@ -9,7 +9,10 @@ Eclipse Plug-in for displaying Maven lifecycle phases and plugin goals in an Ant
 - Common goals of well-known plug-ins (e.g. `war:exploded`, `dependency:tree`, `spring-boot:run`) are listed even without an `<execution>`; `war`/`ear` packaging shows the WAR/EAR plug-in even when it is not declared
 - Hover over a node to see what the phase/goal does (English, Korean, Japanese, Chinese)
 - Double-click a lifecycle phase or plugin goal to run Maven
+- Select several goals of a project and run them as one build (e.g. `mvn clean package`)
+- Right-click a node to open its `pom.xml` (jumps to the plug-in or execution), its folder or a terminal there
 - Run Maven through the local `mvn` executable
+- Set the Maven executable, `JAVA_HOME` and default arguments in *Preferences > Maven > Maven Goals*
 - Output Maven stdout/stderr to an Eclipse Console
 - Reload changed `pom.xml` files automatically, or all of them with *Refresh All* (Cmd/Ctrl+Shift+F5)
 - Eclipse 4.x / Java 17+ target (built with `--release 17`)

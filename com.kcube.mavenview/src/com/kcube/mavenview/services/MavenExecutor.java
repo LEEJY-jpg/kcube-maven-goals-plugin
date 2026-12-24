@@ -18,7 +18,6 @@ import java.util.function.Predicate;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.Job;
@@ -98,7 +97,9 @@ public final class MavenExecutor
 						"Maven - " + goalString.replaceAll("[\\\\/]", "_"));
 					ILaunchConfigurationWorkingCopy wc = type.newInstance(null, name);
 					wc.setAttribute(MavenLaunchConstants.ATTR_POM_DIR, pom.getParentFile().getAbsolutePath());
-					wc.setAttribute(MavenLaunchConstants.ATTR_GOALS, goalString);
+					wc.setAttribute(
+						MavenLaunchConstants.ATTR_GOALS,
+						MavenSettings.withDefaultArgs(goalString, MavenSettings.defaultArgs()));
 					wc.launch(ILaunchManager.RUN_MODE, monitor);
 				}
 				catch (Exception e)
@@ -228,7 +229,7 @@ public final class MavenExecutor
 		return !WINDOWS && !wrapper.canExecute();
 	}
 
-	// 외부 Maven(프로젝트의 mvnw 우선, 없으면 preference/PATH의 mvn)을 호출해 실행한다.
+	// 외부 Maven(설정에서 끄지 않았으면 프로젝트의 mvnw 우선, 없으면 preference/PATH의 mvn)을 호출해 실행한다.
 	private static void runExternal(File pom, String goalString)
 	{
 		String runKey = pom.getAbsolutePath() + "\t" + goalString;
@@ -284,7 +285,7 @@ public final class MavenExecutor
 				String loginShellPath = loginShellPath();
 
 				List<String> command = new ArrayList<>();
-				File wrapper = findWrapper(pom.getParentFile());
+				File wrapper = MavenSettings.useWrapper() ? findWrapper(pom.getParentFile()) : null;
 				if (wrapper != null)
 				{
 					if (needsShell(wrapper))
@@ -301,7 +302,7 @@ public final class MavenExecutor
 				command.add("-f");
 				command.add(pom.getAbsolutePath());
 				// goalString은 "clean install -DskipTests"처럼 옵션이 섞인 명령행일 수 있어 인자별로 나눠 전달한다.
-				command.addAll(RunOptions.tokenize(goalString));
+				command.addAll(RunOptions.tokenize(MavenSettings.withDefaultArgs(goalString, MavenSettings.defaultArgs())));
 
 				ProcessBuilder pb = new ProcessBuilder(command);
 				pb.directory(pom.getParentFile());
@@ -310,6 +311,9 @@ public final class MavenExecutor
 				{
 					pb.environment().put("PATH", loginShellPath);
 				}
+				String javaHome = MavenSettings.javaHome();
+				if (!javaHome.isEmpty())
+					pb.environment().put("JAVA_HOME", javaHome);
 				Process started = pb.start();
 				process = started;
 				if (cancelled)
@@ -418,12 +422,8 @@ public final class MavenExecutor
 	 */
 	private static String findMaven(String loginShellPath)
 	{
-		String configured = Platform.getPreferencesService().getString(
-			"com.kcube.mavenview",
-			"maven.executable",
-			"",
-			null);
-		if (configured != null && !configured.isBlank())
+		String configured = MavenSettings.mavenExecutable();
+		if (!configured.isEmpty())
 			return configured;
 
 		if (loginShellPath != null)
