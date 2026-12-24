@@ -1,6 +1,9 @@
 package com.kcube.mavenview.views;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -9,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import org.eclipse.core.runtime.IProgressMonitor;
@@ -41,6 +45,7 @@ import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
+import org.eclipse.swt.widgets.FileDialog;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.dnd.DropTarget;
@@ -64,6 +69,7 @@ import com.kcube.mavenview.services.BuildConsole;
 import com.kcube.mavenview.services.BuildOrder;
 import com.kcube.mavenview.services.BuildQueue;
 import com.kcube.mavenview.services.BuildStatus;
+import com.kcube.mavenview.services.FavoritesFile;
 import com.kcube.mavenview.services.GoalBatch;
 import com.kcube.mavenview.services.GoalFilter;
 import com.kcube.mavenview.services.GoalHistory;
@@ -767,6 +773,12 @@ public final class MavenGoalsView extends ViewPart
 			getSite(), null, RUN_LAST_COMMAND, CommandContributionItem.STYLE_PUSH)));
 		getViewSite().getActionBars().getMenuManager().add(new Separator());
 		getViewSite().getActionBars().getMenuManager().add(effective);
+		getViewSite().getActionBars().getMenuManager().add(new Separator());
+		getViewSite().getActionBars().getMenuManager().add(
+			action(Messages.get("favorites.export"), () -> chooseFavoritesFile(SWT.SAVE, this::exportFavorites)));
+		getViewSite().getActionBars().getMenuManager().add(
+			action(Messages.get("favorites.import"), () -> chooseFavoritesFile(SWT.OPEN, this::importFavorites)));
+		getViewSite().getActionBars().getMenuManager().add(new Separator());
 		// 뷰 메뉴(⋮)에서 설정 페이지를 바로 연다.
 		getViewSite().getActionBars().getMenuManager().add(action(Messages.get("menu.preferences"), () ->
 			PreferencesUtil.createPreferenceDialogOn(
@@ -1095,6 +1107,71 @@ public final class MavenGoalsView extends ViewPart
 	{
 		if (run != null && run.resumeFrom() != null)
 			m.add(action(menuText(Messages.get("menu.resume", run.resumeFrom())), () -> resume(run)));
+	}
+
+	private void chooseFavoritesFile(int style, Consumer<Path> action)
+	{
+		FileDialog dialog = new FileDialog(viewer.getControl().getShell(), style);
+		dialog.setText(Messages.get(style == SWT.SAVE ? "favorites.export" : "favorites.import"));
+		dialog.setFilterExtensions(new String[] { "*.txt", "*.*" });
+		if (style == SWT.SAVE)
+		{
+			dialog.setFileName("maven-goals-favorites.txt");
+			dialog.setOverwrite(true);
+		}
+		String path = dialog.open();
+		if (path != null)
+			action.accept(Path.of(path));
+	}
+
+	private void exportFavorites(Path file)
+	{
+		try
+		{
+			Files.writeString(file, FavoritesFile.write(history));
+		}
+		catch (IOException e)
+		{
+			PluginLog.log(IStatus.WARNING, "Cannot export the favorites to " + file, e);
+			MessageDialog.openError(
+				viewer.getControl().getShell(),
+				Messages.get("favorites.export"),
+				Messages.get("favorites.export.failed", file, String.valueOf(e.getMessage())));
+		}
+	}
+
+	/** 파일의 즐겨찾기를 더하고 결과를 알린다. 프로젝트는 경로로 찾고, 없으면 등록된 프로젝트 중에서 좌표로 찾는다. */
+	private void importFavorites(Path file)
+	{
+		if (!stateRestored)
+		{
+			whenLoaded.add(() -> importFavorites(file));
+			return;
+		}
+		String title = Messages.get("favorites.import");
+		try
+		{
+			FavoritesFile.Result result = FavoritesFile.merge(Files.readString(file), history, registry.projectKeys());
+			saveGoalLists();
+			viewer.refresh();
+			updateFavoritesIcon();
+			StringBuilder message = new StringBuilder(
+				Messages.get("favorites.import.done", result.added(), result.existing()));
+			if (!result.unmatched().isEmpty())
+			{
+				message.append("\n\n").append(Messages.get("favorites.import.unmatched", result.unmatched().size()));
+				result.unmatched().stream().limit(MAX_CONFIRM_LINES).forEach(u -> message.append("\n- ").append(u));
+				if (result.unmatched().size() > MAX_CONFIRM_LINES)
+					message.append("\n...");
+			}
+			MessageDialog.openInformation(viewer.getControl().getShell(), title, message.toString());
+		}
+		catch (IOException e)
+		{
+			PluginLog.log(IStatus.WARNING, "Cannot import the favorites from " + file, e);
+			MessageDialog.openError(
+				viewer.getControl().getShell(), title, Messages.get("favorites.import.failed", file));
+		}
 	}
 
 	/** 항목들을 실행하는 터미널 명령을 한 줄에 하나씩 클립보드에 복사하는 메뉴. */

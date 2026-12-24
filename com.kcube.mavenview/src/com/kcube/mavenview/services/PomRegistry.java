@@ -86,6 +86,21 @@ public final class PomRegistry
 		return projects.get(key);
 	}
 
+	/** 트리 전체(하위 모듈 포함)의 프로젝트 pom 키들(등록 순서). */
+	public List<String> projectKeys()
+	{
+		java.util.Set<String> keys = new java.util.LinkedHashSet<>();
+		projects.values().forEach(root -> collectKeys(root, keys));
+		return List.copyOf(keys);
+	}
+
+	private static void collectKeys(MavenGoal node, java.util.Set<String> keys)
+	{
+		if (node.getType() == MavenGoal.Type.PROJECT)
+			keys.add(key(node.getPomFile()));
+		node.getChildren().forEach(child -> collectKeys(child, keys));
+	}
+
 	/** 트리 전체(하위 모듈 포함)에서 해당 키의 프로젝트 노드를 찾는다. 모듈이면서 따로도 등록돼 있으면 모듈 쪽을 돌려준다. 없으면 null. */
 	public MavenGoal projectOf(String key)
 	{

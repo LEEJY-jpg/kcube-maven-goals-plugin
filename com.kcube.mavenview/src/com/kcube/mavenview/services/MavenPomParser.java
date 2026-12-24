@@ -225,6 +225,36 @@ public final class MavenPomParser
 		return id;
 	}
 
+	/** 프로젝트의 "groupId:artifactId". groupId는 없으면 부모에게서 물려받고, {@code ${...}} 속성은 푼다. */
+	static String coordinates(Element project, PomProperties props)
+	{
+		Element parent = directChild(project, "parent");
+		String group = text(project, "groupId");
+		if (group == null && parent != null)
+			group = text(parent, "groupId");
+		return coordinates(props, group, text(project, "artifactId"));
+	}
+
+	static String coordinates(PomProperties props, String group, String artifact)
+	{
+		return (group == null ? "" : props.resolve(group.trim())) + ":"
+			+ (artifact == null ? "" : props.resolve(artifact.trim()));
+	}
+
+	/** pom 파일의 "groupId:artifactId". 읽을 수 없으면 빈 문자열. */
+	public static String coordinatesOf(File pom)
+	{
+		try
+		{
+			Element project = newSecureDocumentBuilder().parse(pom).getDocumentElement();
+			return coordinates(project, PomProperties.of(project, pom));
+		}
+		catch (Exception e)
+		{
+			return "";
+		}
+	}
+
 	/** {@code <modules><module>}에 선언된 하위 모듈 pom을 읽어 "Modules" 노드 아래에 추가한다. 없는 모듈은 건너뛰고, 깨져서 읽을 수 없는 모듈은 표시용 노드로 남긴다. */
 	private static void parseModules(
 		MavenGoal projectRoot,

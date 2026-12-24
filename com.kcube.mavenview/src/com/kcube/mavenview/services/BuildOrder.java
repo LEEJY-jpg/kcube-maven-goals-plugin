@@ -62,10 +62,7 @@ public final class BuildOrder
 			Element project = MavenPomParser.newSecureDocumentBuilder().parse(pom).getDocumentElement();
 			PomProperties props = PomProperties.of(project, pom);
 			Element parent = MavenPomParser.directChild(project, "parent");
-			String group = MavenPomParser.text(project, "groupId");
-			if (group == null && parent != null)
-				group = MavenPomParser.text(parent, "groupId");
-			result.produces().add(id(props, group, MavenPomParser.text(project, "artifactId")));
+			result.produces().add(MavenPomParser.coordinates(project, props));
 			if (parent != null)
 				addId(result.uses(), props, parent);
 			Element dependencies = MavenPomParser.directChild(project, "dependencies");
@@ -92,16 +89,7 @@ public final class BuildOrder
 
 	private static void addId(Set<String> ids, PomProperties props, Element element)
 	{
-		ids.add(id(props, MavenPomParser.text(element, "groupId"), MavenPomParser.text(element, "artifactId")));
-	}
-
-	private static String id(PomProperties props, String group, String artifact)
-	{
-		return resolve(props, group) + ":" + resolve(props, artifact);
-	}
-
-	private static String resolve(PomProperties props, String value)
-	{
-		return value == null ? "" : props.resolve(value.trim());
+		ids.add(MavenPomParser.coordinates(
+			props, MavenPomParser.text(element, "groupId"), MavenPomParser.text(element, "artifactId")));
 	}
 }
