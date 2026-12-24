@@ -23,11 +23,18 @@ Eclipse Plug-in for displaying Maven lifecycle phases and plugin goals in an Ant
 - Eclipse 4.x / Java 17+ target (built with `--release 17`)
 
 ## Limitations
-The tree is built by a lightweight reader of each `pom.xml`, **not** from Maven's effective POM, so it can differ from what Maven really runs:
+By default the tree is built by a lightweight reader of each `pom.xml`, **not** from Maven's effective POM, so it can differ from what Maven really runs:
 - Only plug-ins declared in `<build><plugins>` (and in profiles' `<build><plugins>`) are shown. `<pluginManagement>` and `<reporting>` entries are not.
 - `${...}` references are resolved only from the same file: its `<properties>`, `project.*` / `pom.*` (artifactId, groupId, version, name, parent values) and `project.basedir`. Unresolvable references (system/env variables, settings.xml, profile properties) are shown as-is.
 - Plug-ins and executions that come from a **parent POM** or from Maven's default lifecycle bindings are not listed; profile activation is not evaluated.
-- Run such goals from the *Lifecycle* node or with *Run with Options...* when a plug-in you need is not shown.
+
+To list those inherited plug-ins too, turn on *Show Inherited Plugins (Effective POM)* in the view menu (⋮). They are read through m2e and added to the ones declared in the file:
+- Reading can take a while when parent POMs have to be downloaded.
+- If a project's effective POM cannot be read, only its declared plug-ins are shown, *Plugins* is marked with ⚠ and the tooltip gives the reason.
+- Changes to a parent POM that is not in the tree show up only after *Refresh All*.
+- Plug-ins declared in a profile are shown even when that profile is not active.
+
+When a plug-in you need is not shown, run its goals from the *Lifecycle* node or with *Run with Options...*.
 
 ## Installation
 Requires Eclipse 2023-09 or later with m2e (included in most Eclipse packages) and Java 17+.
