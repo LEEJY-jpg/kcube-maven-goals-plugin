@@ -32,11 +32,15 @@ KCube Maven Goals adds a **Maven Goals** view to Eclipse. It shows your Maven pr
 **Features**
 - Add projects by dragging a `pom.xml` or project onto the view
 - Shows lifecycle phases, plugins and configured executions, including multi-module projects
-- Double-click a phase or goal to run it with your local `mvn`
+- Double-click a phase or goal to run it with your local `mvn` or the Maven embedded in Eclipse
 - Streams Maven output to an Eclipse Console
+- Run the test at the cursor of the Java editor, and open test results in the JUnit view
+- Run several projects one after another in dependency order, stopping at the first failure
+- Named favorites with keyboard shortcuts (Alt+Shift+1..9), export and import
+- Build status in the tree, profile check boxes, debugging, and resuming a failed multi-module build
 - Goal filter, automatic reload of changed `pom.xml` files, and refresh (Cmd/Ctrl+Shift+F5)
 
-**Requirements:** Eclipse 2023-09 or later, Java 17+, m2e, and a local Maven installation.
+**Requirements:** Eclipse 2023-09 or later, Java 17+, and m2e. A local Maven installation is needed only to run the external `mvn`.
 
 **Usage:** Window > Show View > Other... > Maven > Maven Goals.
 

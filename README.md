@@ -11,7 +11,7 @@ Eclipse Plug-in for displaying Maven lifecycle phases and plugin goals in an Ant
 - Double-click a lifecycle phase or plugin goal to run Maven
 - Select several goals of a project and run them as one build (e.g. `mvn clean package`)
 - Right-click a node to open its `pom.xml` (jumps to the plug-in or execution), its folder or a terminal there
-- Run Maven through the local `mvn` executable
+- Run Maven through the local `mvn` executable or the Maven embedded in Eclipse (m2e)
 - Debug goals: Maven itself, tests (Surefire/Failsafe) and `spring-boot:run` connect to the Eclipse debugger
 - Name and edit favorites, or save a command from *Run with Options* (e.g. "dev build" = `clean install -DskipTests -Pdev`)
 - Colored console for external `mvn`, clickable compiler errors, and a notification when a long build finishes
@@ -83,7 +83,7 @@ mvn clean verify
 
 The p2 repository is generated in `com.kcube.mavenview.update-site/target/repository`
 (and zipped as `com.kcube.mavenview.update-site-<version>.zip`).
-For a quick single-jar build for `dropins`, use `./build.sh` (see `DEVELOPMENT.md`).
+For a quick single-jar build for `dropins`, use `./build.sh` (see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
 
 ## Import (development)
 1. Eclipse: File > Import > Existing Projects into Workspace

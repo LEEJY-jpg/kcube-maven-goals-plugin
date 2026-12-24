@@ -26,8 +26,15 @@ src/com/kcube/mavenview/
   views/SelectionTracker.java, PomDropSupport.java   선택 추적, 드래그 앤 드롭
   services/PomRegistryStore.java, PomWatcher.java    등록 목록 저장, pom 변경 감지
   services/WorkspaceRefresh.java 빌드가 끝난 프로젝트를 workspace에서 새로고침
+  services/TestReports.java, TestResults.java        테스트 결과 수집/병합, JUnit 뷰로 열기
+  services/TestSelector.java, views/EditorTest.java  편집기 커서 위치의 테스트를 -Dtest 명령으로 변환
+  services/BuildOrder.java, BuildQueue.java          여러 프로젝트의 의존 순서 정렬, 순차 실행
+  services/ShellCommand.java, FavoritesFile.java     mvn 명령 복사, 즐겨찾기 내보내기/가져오기
+  services/EmbeddedJre.java      JAVA_HOME 설정을 내장 Maven의 JRE로 변환
   handlers/RefreshHandler.java   커맨드(Cmd/Ctrl+Shift+F5) → 전체 새로고침
   handlers/RunLastHandler.java   커맨드(Alt+Shift+F9) → 마지막 goal 다시 실행
+  handlers/RunFavoriteHandler.java, FavoriteNumbers.java   커맨드(Alt+Shift+1~9) → 즐겨찾기 실행
+  handlers/RunTestHandler.java   커맨드(Alt+Shift+F10) → 편집기의 테스트 실행
 ```
 
 ## 주요 기능 및 변경 이력
@@ -191,6 +198,7 @@ src/com/kcube/mavenview/
 - **mvn 명령 복사**: `ShellCommand`가 체크한 프로파일과 기본 인자까지 붙인 명령을 만든다. Windows에서는 cmd와 PowerShell 양쪽에서 쓸 수 있게 따옴표를 붙인다.
 - **즐겨찾기 내보내기/가져오기**(뷰 메뉴): `FavoritesFile`. TAB으로 구분한 UTF-8 텍스트이고, 가져올 때 pom 경로 → 등록된 프로젝트의 `groupId:artifactId` 순으로 찾는다. 파일에 pom.xml의 절대 경로가 들어간다.
 - **내장 Maven에도 `JAVA_HOME` 적용**: 런치는 Installed JREs에 있는 JRE만 쓸 수 있으므로, `EmbeddedJre`가 같은 폴더의 JRE를 찾고 없으면 `Maven Goals (폴더 이름)`으로 등록한다.
+- **내장 Maven 동시 시작**: m2e의 런치 델리게이트는 준비 상태를 공유 객체에 담아 동시에 시작하면 실패한다. 그래서 `EmbeddedMvnJob`은 런치 시작만 잠금으로 하나씩 하고, 빌드는 함께 돌아간다.
 
 ## 현재 Require-Bundle 의존성
 

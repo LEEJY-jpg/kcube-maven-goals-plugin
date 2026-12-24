@@ -57,7 +57,7 @@
 |---|---|
 | ☐ `mvn` (체크박스, 맨 왼쪽) | 체크: 외부 `mvn`(PATH) 사용 / 해제: Eclipse 내장 Maven(m2e) 사용 |
 | ▶ Run | 트리에서 선택한 goal 실행 (더블클릭과 동일) |
-| ■ Stop | 실행 중인 외부 `mvn` 빌드 중지 (내장 Maven은 Console의 Terminate 버튼 사용) |
+| ■ Stop | 실행 중인 빌드 중지 (외부 `mvn`, 내장 Maven 모두). 순서대로 실행 중이면 남은 빌드도 시작하지 않음 |
 | Update Maven Project | 선택한 프로젝트의 pom.xml을 다시 읽고 의존성 재해석 (워크스페이스 프로젝트만) |
 | Remove | 선택한 프로젝트를 목록에서 제거 |
 | Refresh All | 등록된 모든 pom.xml 재파싱 |
@@ -69,7 +69,7 @@
 
 **Run with Options**: 노드 우클릭 → `Run with Options...`에서 goal 수정, 프로파일(`-P`), `-DskipTests`, `-o`, `-U`, 추가 인자를 지정해 실행합니다. 프로젝트 노드에서도 쓸 수 있습니다(기본 `clean install`).
 
-**여러 goal 한 번에 실행**: Cmd/Ctrl 또는 Shift로 goal을 여러 개 선택하고 Enter, ▶ Run 또는 우클릭 → `Run: ...`을 누르면 트리 순서대로 이어 붙여 한 번에 실행합니다(예: `clean package`). 여러 프로젝트에 걸쳐 선택하면 확인 후 프로젝트마다 별도의 빌드를 동시에 시작합니다.
+**여러 goal 한 번에 실행**: Cmd/Ctrl 또는 Shift로 goal을 여러 개 선택하고 Enter, ▶ Run 또는 우클릭 → `Run: ...`을 누르면 트리 순서대로 이어 붙여 한 번에 실행합니다(예: `clean package`). 여러 프로젝트에 걸쳐 선택하면 어떻게 실행할지 묻습니다. `Run in Order`는 의존 순서대로 하나씩 실행하고 실패하면 멈추며, `Run at the Same Time`은 모두 동시에 시작합니다.
 
 **pom.xml / 폴더 / 터미널 열기**: 노드 우클릭 → `Open pom.xml`, `Open Folder`, `Open in Terminal`. 플러그인이나 execution 노드에서 열면 pom.xml의 해당 선언 줄로 이동합니다.
 
@@ -77,13 +77,27 @@
 
 **즐겨찾기 이름과 편집**: 즐겨찾기 우클릭 → `Edit Favorite...`에서 이름과 명령(goal, 옵션)을 바꿉니다. `Run with Options...`의 `Save to Favorites...`는 지금 고른 옵션까지 함께 즐겨찾기로 저장합니다.
 
+**즐겨찾기 단축키**: `Alt+Shift+1`~`9`(macOS: `Option+Shift+1`~`9`)로 앞의 즐겨찾기 9개를 바로 실행합니다. 번호는 트리의 즐겨찾기 옆에 표시되고, 우클릭 → `Shortcut Number`에서 바꿀 수 있습니다. 마지막에 실행한 goal은 `Alt+Shift+F9`로 다시 실행합니다.
+
+**즐겨찾기 내보내기/가져오기**: 뷰 메뉴(⋮) → `Export Favorites...` / `Import Favorites...`. 가져올 때 pom.xml 경로로 프로젝트를 찾고, 없으면 뷰에 등록된 프로젝트 중 `groupId:artifactId`가 같은 것을 찾습니다. 이미 있는 즐겨찾기는 바꾸지 않습니다. 내보낸 파일에는 pom.xml의 절대 경로가 들어 있으니 공유할 때 참고하세요.
+
+**테스트 하나만 실행**: Java 편집기에서 테스트 메서드나 클래스에 커서를 두고 `Alt+Shift+F10`(macOS: `Option+Shift+F10`)을 누르거나 우클릭 → `Run Test with Maven`. 뷰에 등록된 멀티 모듈 프로젝트의 모듈이면 루트에서 의존 모듈과 함께 실행합니다.
+
+**테스트 결과 보기**: 우클릭 → `Open Test Results in JUnit View`. surefire/failsafe 결과를 Eclipse JUnit 뷰로 엽니다. 환경 설정에서 켜면 테스트를 실행한 빌드가 끝날 때 자동으로 열립니다(기본값 꺼짐).
+
+**mvn 명령 복사**: goal이나 즐겨찾기 우클릭 → `Copy mvn Command`. 체크한 프로파일과 기본 인자까지 붙은 `mvn -f ...` 명령을 복사하므로 터미널에 붙여 넣어 실행할 수 있습니다.
+
+**프로파일**: `Profiles` 노드에서 체크한 프로파일은 그 프로젝트와 하위 모듈의 모든 실행에 `-P`로 붙습니다. 명령에 `-P`가 이미 있으면 그대로 둡니다.
+
+**빌드 상태와 이어서 실행**: 마지막 빌드의 결과와 걸린 시간이 트리에 표시됩니다. 멀티 모듈 빌드가 실패하면 우클릭 → `Resume from :모듈`로 실패한 모듈부터 이어서 실행합니다.
+
 **외부 mvn 콘솔**: 오류, 경고, 성공 여부를 색으로 구분하고, 컴파일 오류의 `파일:[줄,열]`을 누르면 해당 소스 줄로 이동합니다. 10초 이상 걸린 빌드가 끝나면 알림이 뜹니다(환경 설정에서 끌 수 있음).
 
 **모듈을 루트에서 실행**: 하위 모듈의 phase를 우클릭 → `Run from Root (-pl 모듈 -am)`. 루트 pom에서 실행하면서 그 모듈이 의존하는 모듈도 함께 빌드하므로, 형제 모듈을 미리 install 하지 않아도 됩니다. 여러 모듈에서 같은 phase를 골라 한 번에 실행할 수도 있고, 모듈 자체를 우클릭하면 옵션을 정해 실행할 수 있습니다. 플러그인 goal에는 이 메뉴가 나오지 않습니다(`-am`으로 딸려 온 모듈에서도 goal이 실행되기 때문).
 
 **상속된 플러그인 표시**: 뷰 메뉴(⋮) → `Show Inherited Plugins (Effective POM)`. 부모 POM에서 물려받은 플러그인과 packaging이 기본으로 쓰는 플러그인까지 보여 줍니다(기본값 꺼짐). 부모 POM을 원격 저장소에서 내려받아야 하면 시간이 걸릴 수 있습니다. 읽지 못한 프로젝트는 `Plugins ⚠`로 표시하고 이유를 툴팁에 보여 줍니다. 트리에 등록되지 않은 부모 POM을 고쳤을 때는 새로고침을 눌러야 반영됩니다.
 
-**환경 설정**: `Preferences > Maven > Maven Goals`(뷰 메뉴의 `Preferences...`로도 열림)에서 Maven 실행 파일, 외부 mvn용 `JAVA_HOME`, `mvnw` 우선 사용 여부, 모든 실행에 덧붙일 기본 인자(예: `-ntp`)를 지정합니다. 경로를 비워 두면 자동으로 찾습니다.
+**환경 설정**: `Preferences > Maven > Maven Goals`(뷰 메뉴의 `Preferences...`로도 열림)에서 Maven 실행 파일, Maven을 실행할 `JAVA_HOME`(외부 mvn과 내장 Maven 모두), `mvnw` 우선 사용 여부, 모든 실행에 덧붙일 기본 인자(예: `-ntp`)를 지정합니다. 경로를 비워 두면 자동으로 찾습니다. 내장 Maven에서 쓸 `JAVA_HOME`이 Eclipse의 Installed JREs에 없으면 자동으로 등록됩니다.
 
 **언어**: 기본은 영어이며, Eclipse를 한국어/일본어/중국어(간체) 환경(OS 언어 또는 `-nl ko`, `-nl ja`, `-nl zh`)으로 실행하면 메뉴/툴팁/대화상자가 해당 언어로 표시됩니다.
 
