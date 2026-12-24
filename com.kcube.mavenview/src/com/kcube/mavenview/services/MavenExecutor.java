@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import org.eclipse.core.runtime.IProgressMonitor;
@@ -72,14 +73,27 @@ public final class MavenExecutor
 	 */
 	public static void run(File pom, String goalString, String command, boolean useExternalMvn, boolean debug)
 	{
+		run(pom, goalString, command, useExternalMvn, debug, state -> {
+		});
+	}
+
+	/** 위와 같고, 빌드가 끝나면 결과를 whenDone에 한 번 알린다(빌드 스레드에서 부른다). */
+	static void run(
+		File pom,
+		String goalString,
+		String command,
+		boolean useExternalMvn,
+		boolean debug,
+		Consumer<State> whenDone)
+	{
 		String statusEntry = GoalHistory.entry(PomRegistry.key(pom), goalString);
 		if (useExternalMvn)
 		{
-			runExternal(pom, statusEntry, command, debug);
+			runExternal(pom, statusEntry, command, debug, whenDone);
 		}
 		else
 		{
-			runEmbedded(pom, statusEntry, command, debug);
+			runEmbedded(pom, statusEntry, command, debug, whenDone);
 		}
 	}
 
@@ -87,9 +101,14 @@ public final class MavenExecutor
 	// 따라서 Eclipse에 내장된 Maven 런타임이 쓰이고, Console도 Eclipse가 직접 관리한다.
 	// launch()는 동기 호출이고 launch 전 빌드 등으로 오래 걸릴 수 있어 UI 스레드가 아니라 Job에서 부른다.
 	// 런치 진행 상황은 Eclipse가 자체 UI로 보여주므로 이 Job은 system Job으로 숨긴다.
-	private static void runEmbedded(File pom, String statusEntry, String goalString, boolean debug)
+	private static void runEmbedded(
+		File pom,
+		String statusEntry,
+		String goalString,
+		boolean debug,
+		Consumer<State> whenDone)
 	{
-		EmbeddedMvnJob job = new EmbeddedMvnJob(pom, statusEntry, goalString, debug);
+		EmbeddedMvnJob job = new EmbeddedMvnJob(pom, statusEntry, goalString, debug, whenDone);
 		EMBEDDED.add(job);
 		job.schedule();
 	}
@@ -105,12 +124,14 @@ public final class MavenExecutor
 		private final boolean debug;
 		private final long statusId;
 		private final ResumeHint resume;
+		private final Consumer<State> whenDone;
 		private volatile ILaunch build;
 		private volatile boolean cancelled;
 
-		EmbeddedMvnJob(File pom, String statusEntry, String goalString, boolean debug)
+		EmbeddedMvnJob(File pom, String statusEntry, String goalString, boolean debug, Consumer<State> whenDone)
 		{
 			super("Maven - " + goalString);
+			this.whenDone = whenDone;
 			this.pom = pom;
 			this.goalString = goalString;
 			this.resume = new ResumeHint(goalString);
@@ -231,6 +252,7 @@ public final class MavenExecutor
 			long elapsed = BuildStatus.finish(statusId, state, resume.module());
 			if (state != State.CANCELLED)
 				afterBuild(pom, goalString, state == State.SUCCESS, elapsed);
+			whenDone.accept(state);
 		}
 	}
 
@@ -344,6 +366,7 @@ public final class MavenExecutor
 	 */
 	public static int stopAll()
 	{
+		BuildQueue.cancelAll();
 		int count = 0;
 		for (ExternalMvnJob job : RUNNING.values())
 		{
@@ -428,7 +451,12 @@ public final class MavenExecutor
 	}
 
 	// 외부 Maven(설정에서 끄지 않았으면 프로젝트의 mvnw 우선, 없으면 preference/PATH의 mvn)을 호출해 실행한다.
-	private static void runExternal(File pom, String statusEntry, String goalString, boolean debug)
+	private static void runExternal(
+		File pom,
+		String statusEntry,
+		String goalString,
+		boolean debug,
+		Consumer<State> whenDone)
 	{
 		String runKey = pom.getAbsolutePath() + "\t" + goalString;
 		// 실행마다 콘솔을 보여준다. 같은 pom의 같은 goal이면 콘솔을 비우고 재사용해 콘솔이 무한정 늘지 않게 한다.
@@ -436,11 +464,12 @@ public final class MavenExecutor
 		String title = "Maven - " + MavenPomParser.artifactIdOf(pom) + " : " + goalString;
 		MessageConsole console = consoleFor(runKey, title);
 		ConsolePlugin.getDefault().getConsoleManager().showConsoleView(console);
-		ExternalMvnJob job = new ExternalMvnJob(title, console, pom, goalString, runKey, debug);
+		ExternalMvnJob job = new ExternalMvnJob(title, console, pom, goalString, runKey, debug, whenDone);
 		// 검사와 등록을 한 번에 해서(원자적) 거의 동시에 두 번 눌러도 하나만 시작한다.
 		if (RUNNING.putIfAbsent(runKey, job) != null)
 		{
 			console.newMessageStream().println(Messages.get("console.already.running"));
+			whenDone.accept(State.FAILURE);
 			return;
 		}
 		console.clearConsole();
@@ -470,7 +499,8 @@ public final class MavenExecutor
 			File pom,
 			String goalString,
 			String runKey,
-			boolean debug)
+			boolean debug,
+			Consumer<State> whenDone)
 		{
 			super(title);
 			this.console = console;
@@ -487,7 +517,9 @@ public final class MavenExecutor
 					MavenExecutor.RUNNING.remove(runKey, ExternalMvnJob.this);
 					// 시작 전에 취소되면 run()도 canceling()도 불리지 않고 결과만 CANCEL이다.
 					boolean stopped = cancelled || event.getResult().getSeverity() == IStatus.CANCEL;
-					BuildStatus.finish(statusId, stopped ? State.CANCELLED : result, resume.module());
+					State state = stopped ? State.CANCELLED : result;
+					BuildStatus.finish(statusId, state, resume.module());
+					whenDone.accept(state);
 				}
 			});
 		}

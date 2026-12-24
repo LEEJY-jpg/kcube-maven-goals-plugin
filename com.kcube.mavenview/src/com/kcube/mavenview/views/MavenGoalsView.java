@@ -56,6 +56,8 @@ import org.eclipse.ui.plugin.AbstractUIPlugin;
 import com.kcube.mavenview.model.MavenGoal;
 import com.kcube.mavenview.Messages;
 import com.kcube.mavenview.services.BuildConsole;
+import com.kcube.mavenview.services.BuildOrder;
+import com.kcube.mavenview.services.BuildQueue;
 import com.kcube.mavenview.services.BuildStatus;
 import com.kcube.mavenview.services.GoalBatch;
 import com.kcube.mavenview.services.GoalFilter;
@@ -856,7 +858,7 @@ public final class MavenGoalsView extends ViewPart
 
 	/**
 	 * 선택된 goal을 실행한다. 더블클릭과 Run 툴바 버튼이 공유하는 로직. 같은 프로젝트의 goal을 여러 개 선택했으면 트리 순서대로 이어 붙여 한 번에
-	 * 실행하고(예: mvn clean package), 여러 프로젝트에 걸쳐 있으면 확인을 받은 뒤 프로젝트마다 따로 실행한다.
+	 * 실행하고(예: mvn clean package), 여러 프로젝트에 걸쳐 있으면 차례로 실행할지 동시에 실행할지 물어본다.
 	 */
 	private void runSelectedGoal()
 	{
@@ -867,15 +869,51 @@ public final class MavenGoalsView extends ViewPart
 	private void launchSelected(boolean debug)
 	{
 		List<String> entries = selectedEntries();
-		if (entries.size() > 1 && !MessageDialog.openConfirm(viewer.getControl().getShell(),
-			Messages.get("run.confirm.title"),
-			Messages.get("run.confirm.message", entries.size())
-				+ "\n\n" + String.join("\n", entries.stream().limit(MAX_CONFIRM_LINES).map(this::entryLabel).toList())
-				+ (entries.size() > MAX_CONFIRM_LINES ? "\n..." : "")))
+		if (entries.size() < 2)
 		{
+			entries.forEach(e -> runEntry(e, debug));
 			return;
 		}
-		entries.forEach(e -> runEntry(e, debug));
+		List<String> ordered = BuildOrder.sort(entries);
+		StringBuilder message = new StringBuilder(Messages.get("run.confirm.message", entries.size())).append("\n");
+		for (int i = 0; i < Math.min(ordered.size(), MAX_CONFIRM_LINES); i++)
+			message.append('\n').append(i + 1).append(". ").append(entryLabel(ordered.get(i)));
+		if (ordered.size() > MAX_CONFIRM_LINES)
+			message.append("\n...");
+		int choice = MessageDialog.open(
+			MessageDialog.QUESTION,
+			viewer.getControl().getShell(),
+			Messages.get("run.confirm.title"),
+			message.toString(),
+			SWT.NONE,
+			Messages.get("run.confirm.inOrder"),
+			Messages.get("run.confirm.atOnce"),
+			Messages.get("run.confirm.cancel"));
+		if (choice == 0)
+			runInOrder(ordered, debug);
+		else if (choice == 1)
+			entries.forEach(e -> runEntry(e, debug));
+	}
+
+	/** 항목들을 하나씩 차례로 실행한다. 하나가 실패하면 나머지는 실행하지 않는다. */
+	private void runInOrder(List<String> entries, boolean debug)
+	{
+		// 뷰를 닫아도 나머지가 이어지도록, 필요한 것을 지금 모두 정해 둔다.
+		List<BuildQueue.Item> items = new ArrayList<>();
+		for (String entry : entries)
+		{
+			items.add(new BuildQueue.Item(
+				registry.fileOf(GoalHistory.pomOf(entry)), GoalHistory.goalOf(entry), commandOf(entry)));
+			addRecent(entry);
+		}
+		BuildQueue.run(items, useExternalMvn, debug);
+	}
+
+	/** 항목을 실행할 실제 명령. 트리에서 체크한 프로파일을 붙인다. */
+	private String commandOf(String entry)
+	{
+		return ProfileSelection.withProfiles(
+			GoalHistory.goalOf(entry), profiles.activeFor(registry.roots(), GoalHistory.pomOf(entry)));
 	}
 
 	/** 트리에서 선택된 즐겨찾기 항목. 선택이 즐겨찾기 항목이 아니면 null. */
@@ -1043,9 +1081,7 @@ public final class MavenGoalsView extends ViewPart
 			return;
 		}
 		addRecent(entry);
-		String goals = GoalHistory.goalOf(entry);
-		List<String> active = profiles.activeFor(registry.roots(), GoalHistory.pomOf(entry));
-		MavenExecutor.run(pom, goals, ProfileSelection.withProfiles(goals, active), useExternalMvn, debug);
+		MavenExecutor.run(pom, GoalHistory.goalOf(entry), commandOf(entry), useExternalMvn, debug);
 	}
 
 	/** 마지막 빌드가 멀티 모듈 빌드 중간에 실패했으면, 실패한 모듈부터 이어서 실행하는 메뉴를 추가한다. */

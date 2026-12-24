@@ -20,6 +20,7 @@ Eclipse Plug-in for displaying Maven lifecycle phases and plugin goals in an Ant
 - Resume a failed multi-module build from the module that failed (right-click, *Resume from :module*)
 - Open the test results of a build (Surefire/Failsafe reports) in the Eclipse JUnit view, from the context menu or automatically (preference, off by default)
 - Run the test method or class at the cursor of the Java editor with Maven: Alt+Shift+F10 (macOS: Option+Shift+F10) or the editor context menu
+- Run goals of several projects one after another in dependency order, stopping at the first failure, or all at the same time
 - Run a module from the root project together with the modules it depends on (`-pl <module> -am`)
 - Optionally show plugins inherited from parent POMs (effective POM, view menu)
 - Set the Maven executable, `JAVA_HOME` and default arguments in *Preferences > Maven > Maven Goals*
