@@ -120,6 +120,9 @@ public final class MavenExecutor
 	/** 내장 Maven 런치를 시작하는 Job. Job은 런치를 시작하면 끝나지만, 빌드가 끝날 때까지 {@link #EMBEDDED}에 남아 결과를 추적한다. */
 	private static final class EmbeddedMvnJob extends Job
 	{
+		/** m2e는 런치 준비 상태를 공유 객체에 담으므로 동시에 시작하면 실패한다. 시작만 하나씩 하고, 빌드는 함께 돌아간다. */
+		private static final Object LAUNCH_LOCK = new Object();
+
 		private final File pom;
 		private final String goalString;
 		private final boolean debug;
@@ -177,7 +180,11 @@ public final class MavenExecutor
 				if (!javaHome.isEmpty())
 					wc.setAttribute(
 						IJavaLaunchConfigurationConstants.ATTR_JRE_CONTAINER_PATH, EmbeddedJre.containerPath(javaHome));
-				ILaunch started = wc.launch(debug ? ILaunchManager.DEBUG_MODE : ILaunchManager.RUN_MODE, monitor);
+				ILaunch started;
+				synchronized (LAUNCH_LOCK)
+				{
+					started = wc.launch(debug ? ILaunchManager.DEBUG_MODE : ILaunchManager.RUN_MODE, monitor);
+				}
 				build = started;
 				watchOutput(started);
 				ILaunch forkSession = forks;
