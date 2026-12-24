@@ -9,7 +9,7 @@ public final class MavenSettings
 	public static final String NODE = "com.kcube.mavenview";
 	/** 외부 mvn 실행 파일 경로. 비어 있으면 자동 탐색한다. */
 	public static final String MAVEN_EXECUTABLE = "maven.executable";
-	/** 외부 mvn에 넘길 JAVA_HOME. 비어 있으면 Eclipse의 환경을 그대로 쓴다. */
+	/** Maven을 실행할 JDK(외부 mvn의 JAVA_HOME, 내장 Maven의 JRE). 비어 있으면 Eclipse의 환경을 그대로 쓴다. */
 	public static final String JAVA_HOME = "maven.javaHome";
 	/** 프로젝트에 mvnw가 있으면 그것을 먼저 쓸지 여부. */
 	public static final String USE_WRAPPER = "maven.useWrapper";

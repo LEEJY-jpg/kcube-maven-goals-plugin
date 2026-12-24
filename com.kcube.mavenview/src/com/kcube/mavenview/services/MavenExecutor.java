@@ -34,6 +34,7 @@ import org.eclipse.debug.core.ILaunchesListener2;
 import org.eclipse.debug.core.model.IProcess;
 import org.eclipse.debug.core.model.IStreamMonitor;
 import org.eclipse.debug.core.model.IStreamsProxy;
+import org.eclipse.jdt.launching.IJavaLaunchConfigurationConstants;
 import org.eclipse.m2e.actions.MavenLaunchConstants;
 import org.eclipse.ui.console.ConsolePlugin;
 import org.eclipse.ui.console.IConsole;
@@ -172,6 +173,10 @@ public final class MavenExecutor
 				ILaunchConfigurationWorkingCopy wc = type.newInstance(null, name);
 				wc.setAttribute(MavenLaunchConstants.ATTR_POM_DIR, pom.getParentFile().getAbsolutePath());
 				wc.setAttribute(MavenLaunchConstants.ATTR_GOALS, goals);
+				String javaHome = MavenSettings.javaHome();
+				if (!javaHome.isEmpty())
+					wc.setAttribute(
+						IJavaLaunchConfigurationConstants.ATTR_JRE_CONTAINER_PATH, EmbeddedJre.containerPath(javaHome));
 				ILaunch started = wc.launch(debug ? ILaunchManager.DEBUG_MODE : ILaunchManager.RUN_MODE, monitor);
 				build = started;
 				watchOutput(started);
