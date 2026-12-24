@@ -7,6 +7,7 @@ Bundle-Vendor: KCube
 Fragment-Host: com.kcube.mavenview
 Bundle-RequiredExecutionEnvironment: JavaSE-17
 Import-Package: org.junit.jupiter.api,
+ org.junit.jupiter.api.function,
  org.junit.jupiter.api.io,
  org.opentest4j,
  org.junit.platform.commons,
