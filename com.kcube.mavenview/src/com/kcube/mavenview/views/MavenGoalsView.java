@@ -68,6 +68,7 @@ import com.kcube.mavenview.services.ProfileSelection;
 import com.kcube.mavenview.services.ResumeHint;
 import com.kcube.mavenview.services.ViewPreferences;
 import com.kcube.mavenview.services.RunOptions;
+import com.kcube.mavenview.services.TestResults;
 
 /**
  * Maven lifecycle phase/plugin goal을 트리로 보여주는 뷰 본체.
@@ -1047,6 +1048,22 @@ public final class MavenGoalsView extends ViewPart
 			m.add(action(menuText(Messages.get("menu.resume", run.resumeFrom())), () -> resume(run)));
 	}
 
+	/** 테스트 결과를 JUnit 뷰로 여는 메뉴를 추가한다. 프로젝트 노드에는 항상, goal과 즐겨찾기에는 이번 세션에 실행한 적이 있을 때만 보인다. */
+	private void addTestResultsAction(IMenuManager m, File pom, BuildStatus.Run run, boolean project)
+	{
+		boolean finished = run != null && run.state() != BuildStatus.State.RUNNING;
+		if (pom == null || !project && !finished)
+			return;
+		m.add(action(Messages.get("menu.testResults"), () -> TestResults.open(
+			pom,
+			finished ? run.startedAt() : 0,
+			project,
+			() -> MessageDialog.openInformation(
+				viewer.getControl().getShell(),
+				Messages.get("menu.testResults"),
+				Messages.get("testResults.none")))));
+	}
+
 	/** 실패한 빌드를 같은 명령(프로파일 포함)으로 이어서 실행한다. 결과는 원래 항목에 표시하고, 최근 실행 목록에는 따로 넣지 않는다. */
 	private void resume(BuildStatus.Run run)
 	{
@@ -1138,6 +1155,7 @@ public final class MavenGoalsView extends ViewPart
 				});
 				m.add(action(Messages.get("menu.debug"), () -> runEntry(favorite.entry(), true)));
 				addResumeAction(m, buildOf(favorite));
+				addTestResultsAction(m, registry.fileOf(GoalHistory.pomOf(favorite.entry())), buildOf(favorite), false);
 				m.add(new Separator());
 				m.add(action(Messages.get("favorites.edit"), () -> editFavorite(favorite.entry(), favorite.entry())));
 				m.add(removeFavoriteAction(favorite));
@@ -1175,6 +1193,8 @@ public final class MavenGoalsView extends ViewPart
 				});
 			}
 			addResumeAction(m, buildOf(g));
+			if (g.getGoal() != null || g.getType() == MavenGoal.Type.PROJECT)
+				addTestResultsAction(m, g.resolvePomFile(), buildOf(g), g.getType() == MavenGoal.Type.PROJECT);
 			addRootRunActions(m, List.of(g));
 			if (g.getType() == MavenGoal.Type.PROJECT)
 			{

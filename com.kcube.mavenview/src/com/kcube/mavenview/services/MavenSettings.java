@@ -22,6 +22,9 @@ public final class MavenSettings
 	/** 빌드가 끝나면 해당 프로젝트를 workspace에서 새로고침할지 여부. */
 	public static final String REFRESH = "maven.refreshAfterBuild";
 
+	/** 테스트를 실행한 빌드가 끝나면 결과를 JUnit 뷰로 열지 여부. */
+	public static final String OPEN_TESTS = "maven.openTestResults";
+
 	/** 유틸리티 클래스이므로 인스턴스를 만들 수 없다. */
 	private MavenSettings()
 	{
@@ -50,6 +53,11 @@ public final class MavenSettings
 	static boolean refreshAfterBuild()
 	{
 		return Platform.getPreferencesService().getBoolean(NODE, REFRESH, true, null);
+	}
+
+	static boolean openTestResults()
+	{
+		return Platform.getPreferencesService().getBoolean(NODE, OPEN_TESTS, false, null);
 	}
 
 	static String defaultArgs()

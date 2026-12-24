@@ -230,7 +230,7 @@ public final class MavenExecutor
 				return;
 			long elapsed = BuildStatus.finish(statusId, state, resume.module());
 			if (state != State.CANCELLED)
-				notifyDone(pom, goalString, state == State.SUCCESS, elapsed);
+				afterBuild(pom, goalString, state == State.SUCCESS, elapsed);
 		}
 	}
 
@@ -240,6 +240,15 @@ public final class MavenExecutor
 		if (exit == 0)
 			return State.SUCCESS;
 		return exit == 130 || exit == 143 ? State.CANCELLED : State.FAILURE;
+	}
+
+	/** 취소되지 않고 끝난 빌드의 뒤처리: 알림과, 설정했으면 테스트 결과 열기. */
+	private static void afterBuild(File pom, String goalString, boolean success, long elapsed)
+	{
+		notifyDone(pom, goalString, success, elapsed);
+		if (MavenSettings.openTestResults())
+			TestResults.open(pom, System.currentTimeMillis() - elapsed, false, () -> {
+			});
 	}
 
 	/** 오래 걸린 빌드면 다른 일을 하던 사용자가 알 수 있게 알림을 띄운다. */
@@ -585,7 +594,7 @@ public final class MavenExecutor
 			out.println(
 				exit == 0 ? Kind.SUCCESS : Kind.ERROR,
 				Messages.get("console.finished", exit, BuildLog.duration(elapsed)));
-			notifyDone(pom, goalString, exit == 0, elapsed);
+			afterBuild(pom, goalString, exit == 0, elapsed);
 		}
 
 		/** Progress 뷰에서 취소하면 실행 중인 mvn 프로세스 트리를 중단한다. */

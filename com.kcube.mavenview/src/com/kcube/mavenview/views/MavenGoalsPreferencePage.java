@@ -75,5 +75,10 @@ public final class MavenGoalsPreferencePage extends FieldEditorPreferencePage im
 			MavenSettings.REFRESH,
 			Messages.get("prefs.refresh"),
 			getFieldEditorParent()));
+
+		addField(new BooleanFieldEditor(
+			MavenSettings.OPEN_TESTS,
+			Messages.get("prefs.openTests"),
+			getFieldEditorParent()));
 	}
 }
