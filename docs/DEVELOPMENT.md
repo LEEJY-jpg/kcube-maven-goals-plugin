@@ -24,7 +24,18 @@ src/com/kcube/mavenview/
   services/MavenExecutor.java    goal 실행 (외부 mvn 또는 내장 m2e 둘 다 지원)
   views/MavenGoalsView.java      뷰 UI, 툴바, 등록 목록 관리
   views/SelectionTracker.java, PomDropSupport.java   선택 추적, 드래그 앤 드롭
+  views/MavenGoalLabelProvider.java, ViewToolbar.java, TreeExpansion.java   노드 표시, 툴바, 펼침 상태 저장/복원
+  views/MavenGoalsPreferencePage.java, RunOptionsDialog.java, FavoriteDialog.java   환경 설정 페이지, 대화상자
+  services/PomRegistry.java      등록된 pom의 모델 (파싱된 트리, 변경 감시, 저장)
   services/PomRegistryStore.java, PomWatcher.java    등록 목록 저장, pom 변경 감지
+  services/PomProperties.java, KnownGoals.java, GoalDescriptions.java   ${...} 치환, 대표 goal 목록, 툴팁 설명
+  services/EffectivePom.java, EffectivePomCache.java 상속된 플러그인 계산과 캐시
+  services/MavenSettings.java, ViewPreferences.java  환경 설정 값, 뷰 상태 저장
+  services/GoalHistory.java, HistoryStore.java       즐겨찾기/최근 실행 목록과 저장 파일
+  services/BuildConsole.java, BuildLog.java          외부 mvn 콘솔의 색/링크/완료 알림, 로그 해석
+  services/BuildStatus.java, ResumeHint.java         빌드 상태, 실패한 모듈부터 이어서 실행
+  services/ModuleRun.java, ProfileSelection.java     모듈을 루트에서 실행, 체크한 프로파일 적용
+  services/MavenDebug.java       Maven과 그 자식 JVM을 디버거에 연결
   services/WorkspaceRefresh.java 빌드가 끝난 프로젝트를 workspace에서 새로고침
   services/TestReports.java, TestResults.java        테스트 결과 수집/병합, JUnit 뷰로 열기
   services/TestSelector.java, views/EditorTest.java  편집기 커서 위치의 테스트를 -Dtest 명령으로 변환
@@ -124,7 +135,7 @@ src/com/kcube/mavenview/
 - **Run with Options...**: 노드 우클릭. Goals(편집 가능; PROJECT 노드는 `clean install` 제안), Profiles(`-P`), `-DskipTests`, `-o`, `-U`, 추가 인자. 마지막에 쓴 옵션은 preference에 저장되고, 실행 결과는 최근 목록에도 들어간다. goal 문자열 자체가 옵션을 포함한 명령행이라 외부 mvn은 따옴표를 고려해 인자별로 분리해 실행한다.
 - **파싱 범위와 한계**: 경량 DOM 파서라 effective pom이 아니다(뷰 메뉴에서 켜면 상속된 플러그인을 더해 보여 준다. 21절 참고). 플러그인은 `<build><plugins>`와 프로파일의 `<build><plugins>`만 읽고(`pluginManagement`/`reporting` 제외, 같은 플러그인은 하나로 합침), `${...}`는 `PomProperties`가 같은 pom의 `<properties>`와 `project.*`/`pom.*`/`project.parent.*`/`basedir`로만 푼다(풀 수 없으면 그대로 둔다). 부모 pom 상속, settings.xml, 환경/시스템 변수, 프로파일 활성 조건 평가는 하지 않는다. 이 한계는 README의 Limitations에도 적혀 있다. 정확한 effective pom이 필요해지면 m2e `MavenProject` 기반 전환을 별도로 검토한다(임포트되지 않은 pom 처리, 부모/의존성 해석 비용이 과제).
 - **POM 파싱 개선**: `<name>`/`<artifactId>`/`<id>` 등을 직접 자식에서만 읽는다(의존성 안의 같은 이름 태그에 속지 않음).
-- **단위 테스트**: `test/` (JUnit 5). `./build.sh --test` 로 실행하거나, `mvn verify`(Tycho)가 `com.kcube.mavenview.tests` fragment로 같은 소스를 실행한다(CI에서도 동일). 새 JUnit 패키지를 import하면 그 fragment의 `META-INF/MANIFEST.MF` Import-Package에도 추가해야 한다. 대상은 `MavenPomParser`, `GoalFilter`(검색 로직, 뷰에서 분리), `RunOptions`. Eclipse에서는 `.classpath`의 `test` 소스 폴더로 Run As > JUnit Test 가능.
+- **단위 테스트**: `test/` (JUnit 5). `./build.sh --test` 로 실행하거나, `mvn verify`(Tycho)가 `com.kcube.mavenview.tests` fragment로 같은 소스를 실행한다(CI에서도 동일). 새 JUnit 패키지를 import하면 그 fragment의 `META-INF/MANIFEST.MF` Import-Package에도 추가해야 한다. 대상은 주로 UI에 의존하지 않는 `services` 클래스이고, 언어별 메시지 키가 서로 맞는지도 확인한다. Eclipse에서는 `.classpath`의 `test` 소스 폴더로 Run As > JUnit Test 가능.
 
 ### 12. 다국어(영어 기본 / 한국어·일본어·중국어)
 - 기본은 영어, Eclipse 로케일이 한국어/일본어/중국어(`-nl ko|ja|zh`, 또는 OS 언어)면 해당 언어로 표시한다. 중국어는 간체 기준이며 번체(zh_TW) 환경에서도 같은 파일을 쓴다. 지원하지 않는 언어는 영어.
@@ -234,7 +245,7 @@ org.eclipse.m2e.core.ui     (Update Maven Project)
 즉, **m2e(Maven Integration for Eclipse)가 설치된 Eclipse**가 전제 조건이다(외부 mvn 모드만 쓰더라도 번들 의존성 자체는 걸려 있음).
 
 ## 배포 시 주의 (중복 dropin 문제)
-- 번들 버전이 항상 `1.0.0.qualifier`라서, `dropins/` 아래에 같은 번들이 **두 군데**(예: `dropins/com.kcube.mavenview_1.0.0.jar` 와 `dropins/com.kcube.mavenview/eclipse/plugins/...jar`) 있으면 Eclipse는 둘 중 하나(여기서는 오래된 쪽)만 로드하고 새로 배포한 jar는 무시한다.
+- `dropins/` 아래에 같은 번들이 **두 군데**(예: `dropins/com.kcube.mavenview_1.0.0.jar` 와 `dropins/com.kcube.mavenview/eclipse/plugins/...jar`) 있으면 Eclipse는 둘 중 하나만 로드하므로 새로 배포한 jar가 무시될 수 있다. 버전이 `1.0.0`으로 고정돼 있던 때에는 실제로 오래된 쪽이 로드됐다. 지금은 릴리스마다 버전을 올리지만, 그래도 하나만 남긴다.
 - 실제 사례: Run 버튼이 몇 차례 재빌드/재시작에도 나타나지 않았는데, 코드·아이콘 문제가 아니라 `bundles.info`가 가리키는 12:17 빌드의 옛 jar가 계속 로드되고 있었음. 옛 폴더를 `dropins` 밖으로 치우자 즉시 해결됨.
 - 확인 방법: `configuration/org.eclipse.equinox.simpleconfigurator/bundles.info`에서 `com.kcube.mavenview` 경로를 확인하고, 해당 jar 안의 클래스에 방금 추가한 문자열이 있는지 `grep -a`로 확인. 항상 **jar 파일 하나만** `dropins/` 바로 아래에 둘 것.
 
@@ -273,6 +284,9 @@ P=/Applications/<Eclipse>.app/Contents/Eclipse/plugins
 CP=$(find $P -name "*.jar" -size +0 | tr '\n' ':')
 cd com.kcube.mavenview
 javac --release 17 -encoding UTF-8 -cp "$CP" -d out $(find src -name "*.java")
-cp -r META-INF plugin.xml icons out/
-jar --create --file ../dist/com.kcube.mavenview_<버전>.jar --manifest META-INF/MANIFEST.MF -C out com -C out icons -C out plugin.xml
+cp -r plugin.xml plugin*.properties icons out/
+cp src/com/kcube/mavenview/*.properties out/com/kcube/mavenview/   # 화면 문자열
+mkdir -p ../dist
+jar --create --file ../dist/com.kcube.mavenview_<버전>.jar --manifest META-INF/MANIFEST.MF -C out com -C out icons -C out plugin.xml \
+  $(cd out && for f in plugin*.properties; do echo "-C out $f"; done)
 ```
