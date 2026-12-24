@@ -16,7 +16,7 @@ public final class MavenSettings
 	/** 모든 실행(외부/내장)에 덧붙일 인자. */
 	public static final String DEFAULT_ARGS = "maven.defaultArgs";
 
-	/** 외부 mvn 빌드가 오래 걸렸으면 끝났을 때 알림을 띄울지 여부. */
+	/** 빌드가 오래 걸렸으면 끝났을 때 알림을 띄울지 여부. */
 	public static final String NOTIFY = "maven.notifyWhenDone";
 
 	/** 빌드가 끝나면 해당 프로젝트를 workspace에서 새로고침할지 여부. */

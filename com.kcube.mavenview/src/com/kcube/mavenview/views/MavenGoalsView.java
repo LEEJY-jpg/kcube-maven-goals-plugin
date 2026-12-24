@@ -52,6 +52,7 @@ import org.eclipse.ui.plugin.AbstractUIPlugin;
 import com.kcube.mavenview.model.MavenGoal;
 import com.kcube.mavenview.Messages;
 import com.kcube.mavenview.services.BuildConsole;
+import com.kcube.mavenview.services.BuildStatus;
 import com.kcube.mavenview.services.GoalBatch;
 import com.kcube.mavenview.services.GoalFilter;
 import com.kcube.mavenview.services.GoalHistory;
@@ -111,6 +112,9 @@ public final class MavenGoalsView extends ViewPart
 
 	/** 등록된 pom.xml들의 모델(파싱된 트리, 변경 감시, 저장). */
 	private final PomRegistry registry = new PomRegistry();
+
+	/** 빌드 상태 변경 알림을 받는 리스너(해제할 때 같은 객체가 필요하다). */
+	private final Runnable buildListener = this::showBuildStatus;
 
 	/** pom 파싱 Job들이 겹치지 않게 하는 잠금(요청한 순서대로). */
 	private final ReentrantLock parseLock = new ReentrantLock(true);
@@ -319,7 +323,8 @@ public final class MavenGoalsView extends ViewPart
 			{
 			}
 		});
-		viewer.setLabelProvider(new MavenGoalLabelProvider(this::isFavorite, this::projectLabel, history::nameOf));
+		viewer.setLabelProvider(new MavenGoalLabelProvider(this::isFavorite, this::projectLabel, history::nameOf, this::buildOf));
+		BuildStatus.addListener(buildListener);
 		ColumnViewerToolTipSupport.enableFor(viewer);
 		viewer.addDoubleClickListener(e -> activateSelected());
 		viewer.addFilter(new ViewerFilter()
@@ -511,10 +516,35 @@ public final class MavenGoalsView extends ViewPart
 		});
 	}
 
+	/** 노드에 표시할 마지막 빌드. 프로젝트 노드는 그 pom으로 실행한 빌드 중 대표 하나를 보여 준다. */
+	private BuildStatus.Run buildOf(Object element)
+	{
+		if (element instanceof FavoriteNode f)
+			return BuildStatus.of(f.entry());
+		if (!(element instanceof MavenGoal g) || g.resolvePomFile() == null)
+			return null;
+		if (g.getType() == MavenGoal.Type.PROJECT)
+			return BuildStatus.ofProject(PomRegistry.key(g.getPomFile()));
+		return g.getGoal() == null ? null : BuildStatus.of(entry(g.resolvePomFile(), g));
+	}
+
+	/** 빌드 상태가 바뀌면 트리의 표시를 갱신한다. 빌드 스레드에서 불린다. */
+	private void showBuildStatus()
+	{
+		Control control = viewer.getControl();
+		if (control.isDisposed())
+			return;
+		control.getDisplay().asyncExec(() -> {
+			if (!control.isDisposed())
+				viewer.refresh();
+		});
+	}
+
 	/** 뷰가 닫힐 때 외부 선택 추적 리스너와 예약된 타이머 작업, 드롭 대상을 해제한다. */
 	@Override
 	public void dispose()
 	{
+		BuildStatus.removeListener(buildListener);
 		getSite().getWorkbenchWindow().getSelectionService().removeSelectionListener(selectionTracker);
 		if (dropTarget != null && !dropTarget.isDisposed())
 			dropTarget.dispose();

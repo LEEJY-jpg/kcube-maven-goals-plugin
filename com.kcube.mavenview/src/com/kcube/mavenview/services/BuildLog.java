@@ -60,7 +60,7 @@ public final class BuildLog
 	}
 
 	/** 걸린 시간을 짧게 표시한다: 60초 미만은 "3.2s", 그 이상은 "2m 05s", 1시간 이상은 "1h 02m 05s". */
-	static String duration(long millis)
+	public static String duration(long millis)
 	{
 		long s = millis / 1000;
 		if (s < 60)

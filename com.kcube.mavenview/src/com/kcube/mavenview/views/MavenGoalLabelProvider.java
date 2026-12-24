@@ -1,14 +1,25 @@
 package com.kcube.mavenview.views;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 import org.eclipse.jface.resource.JFaceResources;
-import org.eclipse.jface.viewers.ColumnLabelProvider;
+import org.eclipse.jface.viewers.StyledCellLabelProvider;
+import org.eclipse.jface.viewers.ViewerCell;
+import org.eclipse.swt.custom.StyleRange;
+import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Font;
 
 import com.kcube.mavenview.Messages;
 import com.kcube.mavenview.model.MavenGoal;
+import com.kcube.mavenview.services.BuildLog;
+import com.kcube.mavenview.services.BuildStatus;
 import com.kcube.mavenview.services.GoalDescriptions;
 import com.kcube.mavenview.services.GoalHistory;
 import com.kcube.mavenview.services.GoalLabels;
@@ -18,8 +29,15 @@ import com.kcube.mavenview.services.GoalLabels;
  * 긴 org.apache.maven.plugins:... 형태의 id도 읽기 쉽도록 artifactId만 (굵게) 표시한다. 툴팁은 뷰에서
  * ColumnViewerToolTipSupport 를 켜야 표시된다.
  */
-final class MavenGoalLabelProvider extends ColumnLabelProvider
+final class MavenGoalLabelProvider extends StyledCellLabelProvider
 {
+	/** 상태 표시 색. 밝은 테마와 어두운 테마 양쪽에서 읽히는 중간 밝기를 쓴다. */
+	private static final Color GREEN = new Color(46, 150, 67);
+	private static final Color RED = new Color(218, 54, 51);
+	private static final Color BLUE = new Color(56, 132, 214);
+	private static final Color GRAY = new Color(128, 128, 128);
+	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
+
 	private final Font boldFont = JFaceResources.getFontRegistry().getBold(JFaceResources.DEFAULT_FONT);
 	/** 즐겨찾기 여부 판정기. 즐겨찾기 노드에는 별 표시를 붙인다. */
 	private final Predicate<MavenGoal> favorite;
@@ -30,24 +48,83 @@ final class MavenGoalLabelProvider extends ColumnLabelProvider
 	/** 즐겨찾기 항목에 사용자가 붙인 이름을 찾는 함수. 이름이 없으면 null을 돌려준다. */
 	private final UnaryOperator<String> favoriteName;
 
+	/** 노드에 표시할 빌드를 찾는 함수. 실행한 적이 없으면 null을 돌려준다. */
+	private final Function<Object, BuildStatus.Run> build;
+
 	/**
 	 * @param favorite 노드가 즐겨찾기인지 알려주는 함수
 	 * @param projectLabel 즐겨찾기 그룹(pom 경로)의 표시 이름을 만드는 함수
 	 * @param favoriteName 즐겨찾기 항목에 붙인 이름을 찾는 함수(없으면 null)
+	 * @param build 노드에 표시할 빌드를 찾는 함수(없으면 null)
 	 */
 	MavenGoalLabelProvider(
 		Predicate<MavenGoal> favorite,
 		UnaryOperator<String> projectLabel,
-		UnaryOperator<String> favoriteName)
+		UnaryOperator<String> favoriteName,
+		Function<Object, BuildStatus.Run> build)
 	{
 		this.favorite = favorite;
 		this.projectLabel = projectLabel;
 		this.favoriteName = favoriteName;
+		this.build = build;
+	}
+
+	/** 이름 뒤에 마지막 빌드의 상태를 색으로 구분해 붙인다. */
+	@Override
+	public void update(ViewerCell cell)
+	{
+		Object element = cell.getElement();
+		StringBuilder text = new StringBuilder(getText(element));
+		List<StyleRange> styles = new ArrayList<>();
+		BuildStatus.Run run = build.apply(element);
+		if (run != null)
+			append(text, styles, statusText(run), colorOf(run.state()));
+		cell.setText(text.toString());
+		cell.setStyleRanges(styles.toArray(new StyleRange[0]));
+		cell.setFont(getFont(element));
+		super.update(cell);
+	}
+
+	/** 두 칸 띄우고 색을 입힌 글자를 덧붙인다. */
+	private static void append(StringBuilder text, List<StyleRange> styles, String suffix, Color color)
+	{
+		text.append("  ");
+		styles.add(new StyleRange(text.length(), suffix.length(), color, null));
+		text.append(suffix);
+	}
+
+	private static Color colorOf(BuildStatus.State state)
+	{
+		return switch (state)
+		{
+			case RUNNING -> BLUE;
+			case SUCCESS -> GREEN;
+			case FAILURE -> RED;
+			case CANCELLED -> GRAY;
+		};
+	}
+
+	static String statusText(BuildStatus.Run run)
+	{
+		return switch (run.state())
+		{
+			case RUNNING -> "\u25b6 " + Messages.get("status.running");
+			case SUCCESS -> "\u2714 " + BuildLog.duration(run.elapsed());
+			case FAILURE -> "\u2718 " + BuildLog.duration(run.elapsed());
+			case CANCELLED -> "\u25a0 " + Messages.get("status.cancelled");
+		};
+	}
+
+	/** 툴팁에 덧붙일 마지막 빌드 설명(시각, 걸린 시간, 명령). 프로젝트 노드에서는 어떤 goal의 결과인지 이것으로 알 수 있다. */
+	private static String statusTip(BuildStatus.Run run)
+	{
+		String key = "status.tooltip." + run.state().name().toLowerCase(java.util.Locale.ROOT);
+		String startedAt = TIME.format(Instant.ofEpochMilli(run.startedAt()).atZone(ZoneId.systemDefault()));
+		return Messages.get(key, startedAt, BuildLog.duration(run.elapsed())) + "\n  mvn " + GoalHistory.goalOf(run.entry());
 	}
 
 	/** 플러그인 노드는 artifactId만, 그 외 노드는 이름을 그대로 표시한다. */
-	@Override
-	public String getText(Object element)
+	private String getText(Object element)
 	{
 		if (element == FavoriteNode.Folder.INSTANCE)
 			return "★ " + Messages.get("favorites.node");
@@ -69,8 +146,7 @@ final class MavenGoalLabelProvider extends ColumnLabelProvider
 	}
 
 	/** 플러그인 노드는 굵은 글꼴을, 그 외 노드는 기본 글꼴(null)을 사용한다. */
-	@Override
-	public Font getFont(Object element)
+	private Font getFont(Object element)
 	{
 		return element instanceof MavenGoal g && isPluginEntry(g) ? boldFont : null;
 	}
@@ -78,6 +154,15 @@ final class MavenGoalLabelProvider extends ColumnLabelProvider
 	/** 마우스를 올렸을 때 보여 줄 노드 설명(phase/goal의 기능, 실행 문자열 등). */
 	@Override
 	public String getToolTipText(Object element)
+	{
+		String tip = descriptionOf(element);
+		BuildStatus.Run run = build.apply(element);
+		if (run == null)
+			return tip;
+		return tip == null ? statusTip(run) : tip + "\n" + statusTip(run);
+	}
+
+	private String descriptionOf(Object element)
 	{
 		if (element instanceof FavoriteNode.Group g)
 			return g.pom();

@@ -23,12 +23,14 @@ import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.core.runtime.jobs.JobChangeAdapter;
+import org.eclipse.debug.core.DebugException;
 import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfigurationType;
 import org.eclipse.debug.core.ILaunchConfigurationWorkingCopy;
 import org.eclipse.debug.core.ILaunchManager;
 import org.eclipse.debug.core.ILaunchesListener2;
+import org.eclipse.debug.core.model.IProcess;
 import org.eclipse.m2e.actions.MavenLaunchConstants;
 import org.eclipse.ui.console.ConsolePlugin;
 import org.eclipse.ui.console.IConsole;
@@ -38,6 +40,7 @@ import org.eclipse.ui.console.MessageConsole;
 import com.kcube.mavenview.Messages;
 import com.kcube.mavenview.model.MavenGoal;
 import com.kcube.mavenview.services.BuildLog.Kind;
+import com.kcube.mavenview.services.BuildStatus.State;
 
 /**
  * 트리에서 더블클릭한 goal을 실제로 실행하는 서비스.
@@ -96,47 +99,160 @@ public final class MavenExecutor
 	// 런치 진행 상황은 Eclipse가 자체 UI로 보여주므로 이 Job은 system Job으로 숨긴다.
 	private static void runEmbedded(File pom, String goalString, boolean debug)
 	{
-		Job job = new Job("Maven - " + goalString)
-		{
-			@Override
-			protected IStatus run(IProgressMonitor monitor)
-			{
-				ILaunch forks = null;
-				try
-				{
-					String goals = MavenSettings.withDefaultArgs(goalString, MavenSettings.defaultArgs());
-					if (debug)
-					{
-						// Maven 자신은 아래의 debug 모드 런치가 연결한다. 이 세션은 빌드가 따로 띄우는 JVM용이다.
-						int port = MavenDebug.freePort();
-						forks = MavenDebug.listen(port, "Maven Debug - " + goalString, monitor);
-						goals = MavenDebug.withForkArgs(goals, MavenDebug.agent(port));
-					}
-					ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
-					ILaunchConfigurationType type = launchManager.getLaunchConfigurationType(
-						MavenLaunchConstants.LAUNCH_CONFIGURATION_TYPE_ID);
-					String name = launchManager.generateLaunchConfigurationName(
-						MavenDebug.fileSafe("Maven - " + goalString));
-					ILaunchConfigurationWorkingCopy wc = type.newInstance(null, name);
-					wc.setAttribute(MavenLaunchConstants.ATTR_POM_DIR, pom.getParentFile().getAbsolutePath());
-					wc.setAttribute(MavenLaunchConstants.ATTR_GOALS, goals);
-					ILaunch build = wc.launch(debug ? ILaunchManager.DEBUG_MODE : ILaunchManager.RUN_MODE, monitor);
-					ILaunch forkSession = forks;
-					whenTerminated(build, () -> {
-						MavenDebug.close(forkSession);
-						WorkspaceRefresh.schedule(pom);
-					});
-				}
-				catch (Exception e)
-				{
-					MavenDebug.close(forks);
-					PluginLog.log(IStatus.ERROR, "Failed to launch embedded Maven goal " + goalString, e);
-				}
-				return Status.OK_STATUS;
-			}
-		};
-		job.setSystem(true);
+		EmbeddedMvnJob job = new EmbeddedMvnJob(pom, goalString, debug);
+		EMBEDDED.add(job);
 		job.schedule();
+	}
+
+	/** 시작하는 중이거나 실행 중인 내장 Maven 빌드. Stop에 쓰인다. */
+	private static final Set<EmbeddedMvnJob> EMBEDDED = ConcurrentHashMap.newKeySet();
+
+	/** 내장 Maven 런치를 시작하는 Job. Job은 런치를 시작하면 끝나지만, 빌드가 끝날 때까지 {@link #EMBEDDED}에 남아 결과를 추적한다. */
+	private static final class EmbeddedMvnJob extends Job
+	{
+		private final File pom;
+		private final String goalString;
+		private final boolean debug;
+		private final long statusId;
+		private volatile ILaunch build;
+		private volatile boolean cancelled;
+
+		EmbeddedMvnJob(File pom, String goalString, boolean debug)
+		{
+			super("Maven - " + goalString);
+			this.pom = pom;
+			this.goalString = goalString;
+			this.debug = debug;
+			this.statusId = BuildStatus.start(statusEntry(pom, goalString));
+			setSystem(true);
+			// 런치를 시작하지 못했거나 시작 전에 취소되면 종료 이벤트가 오지 않으므로 여기서 끝낸다.
+			addJobChangeListener(new JobChangeAdapter()
+			{
+				@Override
+				public void done(IJobChangeEvent event)
+				{
+					if (build == null)
+						ended(cancelled ? State.CANCELLED : State.FAILURE);
+				}
+			});
+		}
+
+		@Override
+		protected IStatus run(IProgressMonitor monitor)
+		{
+			ILaunch forks = null;
+			try
+			{
+				String goals = MavenSettings.withDefaultArgs(goalString, MavenSettings.defaultArgs());
+				if (debug)
+				{
+					// Maven 자신은 아래의 debug 모드 런치가 연결한다. 이 세션은 빌드가 따로 띄우는 JVM용이다.
+					int port = MavenDebug.freePort();
+					forks = MavenDebug.listen(port, "Maven Debug - " + goalString, monitor);
+					goals = MavenDebug.withForkArgs(goals, MavenDebug.agent(port));
+				}
+				ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
+				ILaunchConfigurationType type = launchManager.getLaunchConfigurationType(
+					MavenLaunchConstants.LAUNCH_CONFIGURATION_TYPE_ID);
+				String name = launchManager.generateLaunchConfigurationName(
+					MavenDebug.fileSafe("Maven - " + goalString));
+				ILaunchConfigurationWorkingCopy wc = type.newInstance(null, name);
+				wc.setAttribute(MavenLaunchConstants.ATTR_POM_DIR, pom.getParentFile().getAbsolutePath());
+				wc.setAttribute(MavenLaunchConstants.ATTR_GOALS, goals);
+				ILaunch started = wc.launch(debug ? ILaunchManager.DEBUG_MODE : ILaunchManager.RUN_MODE, monitor);
+				build = started;
+				ILaunch forkSession = forks;
+				whenTerminated(started, () -> {
+					MavenDebug.close(forkSession);
+					ended(stateOf(started));
+					WorkspaceRefresh.schedule(pom);
+				});
+				// 런치를 시작하는 동안 Stop을 눌렀으면 이제 중단한다.
+				if (cancelled)
+					terminate(started);
+			}
+			catch (Exception e)
+			{
+				MavenDebug.close(forks);
+				if (!cancelled)
+					PluginLog.log(IStatus.ERROR, "Failed to launch embedded Maven goal " + goalString, e);
+			}
+			return Status.OK_STATUS;
+		}
+
+		/** 빌드를 중단한다. 런치 종료는 몇 초 걸릴 수 있어 UI 스레드 밖에서 한다. */
+		void stop()
+		{
+			cancelled = true;
+			cancel();
+			ILaunch started = build;
+			if (started != null)
+				java.util.concurrent.CompletableFuture.runAsync(() -> terminate(started));
+		}
+
+		private static void terminate(ILaunch launch)
+		{
+			try
+			{
+				launch.terminate();
+			}
+			catch (DebugException e)
+			{
+				PluginLog.log(IStatus.WARNING, "Failed to stop the embedded Maven build", e);
+			}
+		}
+
+		private State stateOf(ILaunch launch)
+		{
+			IProcess[] processes = launch.getProcesses();
+			// 프로세스가 없으면 런치 준비 중에 취소된 것이다.
+			if (cancelled || processes.length == 0)
+				return State.CANCELLED;
+			try
+			{
+				return stateOfExit(processes[0].getExitValue());
+			}
+			catch (DebugException e)
+			{
+				return State.CANCELLED;
+			}
+		}
+
+		/** 결과를 한 번만 기록하고, 오래 걸린 빌드면 알린다. */
+		private void ended(State state)
+		{
+			if (!EMBEDDED.remove(this))
+				return;
+			long elapsed = BuildStatus.finish(statusId, state);
+			if (state != State.CANCELLED)
+				notifyDone(pom, goalString, state == State.SUCCESS, elapsed);
+		}
+	}
+
+	/** 내장 Maven의 종료 코드를 상태로 바꾼다. 콘솔의 Terminate 버튼은 SIGTERM(143)으로 끝내므로 실패가 아니라 취소로 본다. */
+	static State stateOfExit(int exit)
+	{
+		if (exit == 0)
+			return State.SUCCESS;
+		return exit == 130 || exit == 143 ? State.CANCELLED : State.FAILURE;
+	}
+
+	/** 트리 노드/즐겨찾기와 같은 형식의 실행 항목. {@link BuildStatus}의 키로 쓴다. */
+	private static String statusEntry(File pom, String goalString)
+	{
+		return GoalHistory.entry(PomRegistry.key(pom), goalString);
+	}
+
+	/** 오래 걸린 빌드면 다른 일을 하던 사용자가 알 수 있게 알림을 띄운다. */
+	private static void notifyDone(File pom, String goalString, boolean success, long elapsed)
+	{
+		if (elapsed >= NOTIFY_AFTER_MS && MavenSettings.notifyWhenDone())
+		{
+			BuildConsole.notify(
+				Messages.get(success ? "notify.success" : "notify.failure"),
+				MavenPomParser.artifactIdOf(pom) + " : " + GoalLabels.shorten(goalString) + "\n"
+					+ BuildLog.duration(elapsed));
+		}
 	}
 
 	/** build 런치가 끝나면 action을 한 번 실행한다. 이미 끝났으면 바로 실행한다. */
@@ -214,14 +330,8 @@ public final class MavenExecutor
 		}
 	}
 
-	/** 실행 중인 외부 mvn이 있는지 여부. */
-	public static boolean hasRunning()
-	{
-		return !RUNNING.isEmpty();
-	}
-
 	/**
-	 * 실행 중인 외부 mvn(자식 프로세스 포함)을 모두 중단한다. 먼저 정상 종료를 요청하고, {@value #STOP_GRACE_SECONDS}초 안에 끝나지 않으면
+	 * 실행 중인 외부 mvn(자식 프로세스 포함)과 내장 Maven 빌드를 모두 중단한다. 외부 mvn은 먼저 정상 종료를 요청하고, {@value #STOP_GRACE_SECONDS}초 안에 끝나지 않으면
 	 * 강제 종료한다. 중단을 요청한 개수를 돌려준다.
 	 */
 	public static int stopAll()
@@ -230,6 +340,11 @@ public final class MavenExecutor
 		for (ExternalMvnJob job : RUNNING.values())
 		{
 			job.cancel();
+			count++;
+		}
+		for (EmbeddedMvnJob job : EMBEDDED)
+		{
+			job.stop();
 			count++;
 		}
 		return count;
@@ -321,6 +436,7 @@ public final class MavenExecutor
 			return;
 		}
 		console.clearConsole();
+		job.statusId = BuildStatus.start(statusEntry(pom, goalString));
 
 		// mvn 프로세스는 오래 걸릴 수 있으므로 UI 스레드를 막지 않도록 Job으로 실행한다(Progress 뷰에 표시되고 취소할 수 있다).
 		job.schedule();
@@ -335,6 +451,9 @@ public final class MavenExecutor
 		private final boolean debug;
 		private volatile Process process;
 		private volatile boolean cancelled;
+		/** {@link BuildStatus} 번호. 예약(schedule)하기 전에 정한다. */
+		private volatile long statusId;
+		private volatile State result = State.FAILURE;
 
 		ExternalMvnJob(
 			String title,
@@ -356,6 +475,9 @@ public final class MavenExecutor
 				public void done(IJobChangeEvent event)
 				{
 					MavenExecutor.RUNNING.remove(runKey, ExternalMvnJob.this);
+					// 시작 전에 취소되면 run()도 canceling()도 불리지 않고 결과만 CANCEL이다.
+					boolean stopped = cancelled || event.getResult().getSeverity() == IStatus.CANCEL;
+					BuildStatus.finish(statusId, stopped ? State.CANCELLED : result);
 				}
 			});
 		}
@@ -452,17 +574,14 @@ public final class MavenExecutor
 			}
 		}
 
-		/** 결과를 콘솔에 남기고, 오래 걸린 빌드면 다른 일을 하던 사용자가 알 수 있게 알림도 띄운다. */
+		/** 결과를 콘솔에 남기고, 오래 걸린 빌드면 알린다. */
 		private void finished(BuildConsole out, int exit, long elapsed)
 		{
-			String time = BuildLog.duration(elapsed);
-			out.println(exit == 0 ? Kind.SUCCESS : Kind.ERROR, Messages.get("console.finished", exit, time));
-			if (elapsed >= NOTIFY_AFTER_MS && MavenSettings.notifyWhenDone())
-			{
-				BuildConsole.notify(
-					Messages.get(exit == 0 ? "notify.success" : "notify.failure"),
-					MavenPomParser.artifactIdOf(pom) + " : " + GoalLabels.shorten(goalString) + "\n" + time);
-			}
+			result = exit == 0 ? State.SUCCESS : State.FAILURE;
+			out.println(
+				exit == 0 ? Kind.SUCCESS : Kind.ERROR,
+				Messages.get("console.finished", exit, BuildLog.duration(elapsed)));
+			notifyDone(pom, goalString, exit == 0, elapsed);
 		}
 
 		/** Progress 뷰에서 취소하면 실행 중인 mvn 프로세스 트리를 중단한다. */

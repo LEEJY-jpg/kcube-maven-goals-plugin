@@ -75,10 +75,10 @@ final class ViewToolbar
 		run.setToolTipText(Messages.get("action.run.tooltip"));
 		run.setImageDescriptor(AbstractUIPlugin.imageDescriptorFromPlugin("com.kcube.mavenview", "icons/run.png"));
 
-		// 실행 중인 외부 mvn 빌드를 모두 중단한다(내장 Maven은 Eclipse 콘솔의 Terminate 버튼 사용).
+		// 실행 중인 Maven 빌드(외부/내장)를 모두 중단한다.
 		Action stop = new Action(Messages.get("action.stop"))
 		{
-			/** 실행 중인 외부 mvn 프로세스를 중단한다. */
+			/** 실행 중인 Maven 빌드를 중단한다. */
 			@Override
 			public void run()
 			{
