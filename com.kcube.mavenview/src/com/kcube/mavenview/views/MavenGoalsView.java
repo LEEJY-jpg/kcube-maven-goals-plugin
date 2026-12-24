@@ -409,6 +409,8 @@ public final class MavenGoalsView extends ViewPart
 
 		// 체크박스를 실제로 그리기(createActions) 전에 저장된 값을 먼저 읽어와야 초기 상태가 맞는다.
 		useExternalMvn = ViewPreferences.useExternalMvn();
+		if (useExternalMvn)
+			MavenExecutor.prefetchLoginShellPath();
 		createActions();
 		BuildConsole.setSourceOpener((file, line) -> PomOpener.openSource(getSite().getPage(), file, line));
 		getSite().setSelectionProvider(viewer);
@@ -790,6 +792,8 @@ public final class MavenGoalsView extends ViewPart
 			{
 				useExternalMvn = value;
 				ViewPreferences.setUseExternalMvn(value);
+				if (value)
+					MavenExecutor.prefetchLoginShellPath();
 			}
 		}, createFavoritesAction());
 		Action effective = new Action(Messages.get("menu.effectivePom"), Action.AS_CHECK_BOX)

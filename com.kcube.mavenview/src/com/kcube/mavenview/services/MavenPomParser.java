@@ -118,7 +118,18 @@ public final class MavenPomParser
 	 */
 	static MavenGoal parseProject(File pom, PluginSource effective) throws Exception
 	{
-		return parseProject(pom, null, new java.util.HashSet<>(), effective);
+		return parseProject(pom, effective, new java.util.HashMap<>());
+	}
+
+	/**
+	 * {@link #parseProject(File, PluginSource)}와 같고, 읽은 pom들의 상태를 states에 담는다. 파싱하는 동안 저장된 변경을 놓치지 않도록 각 파일을
+	 * 읽기 직전의 상태를 남긴다. 파싱이 실패해도 그때까지 읽은 것은 남는다.
+	 *
+	 * @param states pom 경로({@link File#getPath()}) → {@link PomWatcher#stateOf}
+	 */
+	static MavenGoal parseProject(File pom, PluginSource effective, java.util.Map<String, String> states) throws Exception
+	{
+		return parseProject(pom, null, new java.util.HashSet<>(), effective, states);
 	}
 
 	/**
@@ -140,9 +151,11 @@ public final class MavenPomParser
 		File pom,
 		MavenGoal parent,
 		java.util.Set<String> visited,
-		PluginSource effective) throws Exception
+		PluginSource effective,
+		java.util.Map<String, String> states) throws Exception
 		{
 		visited.add(pom.getCanonicalPath());
+		states.put(pom.getPath(), PomWatcher.stateOf(pom));
 		Document d = newSecureDocumentBuilder().parse(pom);
 		Element project = d.getDocumentElement();
 
@@ -190,7 +203,7 @@ public final class MavenPomParser
 				new MavenGoal(id, null, MavenGoal.Type.PROFILE, folder, byDefault ? new String[] {"activeByDefault"} : null)));
 		}
 
-		parseModules(projectRoot, pom, project, visited, props, effective);
+		parseModules(projectRoot, pom, project, visited, props, effective, states);
 
 		return projectRoot;
 	}
@@ -262,7 +275,8 @@ public final class MavenPomParser
 		Element project,
 		java.util.Set<String> visited,
 		PomProperties props,
-		PluginSource effective)
+		PluginSource effective,
+		java.util.Map<String, String> states)
 	{
 		Element modules = directChild(project, "modules");
 		if (modules == null)
@@ -279,7 +293,7 @@ public final class MavenPomParser
 			try
 			{
 				if (modulePom.isFile() && !visited.contains(modulePom.getCanonicalPath()))
-					addChild(folder, parseProject(modulePom, folder, visited, effective));
+					addChild(folder, parseProject(modulePom, folder, visited, effective, states));
 			}
 			catch (Exception e)
 			{

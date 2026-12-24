@@ -163,7 +163,7 @@ src/com/kcube/mavenview/
 - `build.sh`: 빌드마다 `Bundle-Version`의 qualifier를 타임스탬프로 치환(`QUALIFIER` 환경변수로 지정 가능). `--install`은 `dropins`의 기존 `com.kcube.mavenview*`를 먼저 삭제해 중복 dropin 문제를 방지.
 
 ### 16. pom 변경 자동 반영
-- `PomWatcher`: 파싱 시점의 pom 지문(경로+수정 시각+크기, 하위 모듈 pom 포함)을 기록하고, 현재 파일 상태와 달라진 프로젝트를 알려준다.
+- `PomWatcher`: 파싱 시점의 pom 지문(경로+수정 시각+크기, 하위 모듈 pom 포함)을 기록하고(각 파일을 읽기 직전의 상태를 써서 파싱하는 동안 저장된 변경도 찾는다), 현재 파일 상태와 달라진 프로젝트를 알려준다.
 - 뷰가 보이는 동안 2초마다 확인해 바뀐 프로젝트만 다시 파싱한다. 갱신 전후로 펼침 상태를 유지한다(`reparseKeepingExpansion`). Refresh 버튼도 같은 경로를 쓰므로 펼침 상태가 유지된다.
 
 ### 17. MavenGoalsView 분리
@@ -218,7 +218,7 @@ src/com/kcube/mavenview/
 - **실행 순서 계산**: 여러 프로젝트를 실행할 때 `BuildOrder.sort`는 모듈 pom을 모두 읽으므로 Job에서 하고, 끝나면 확인 창을 띄운다.
 - **트리 펼치기**: `MavenGoalLabelProvider.update`는 글자는 그대로이고 색만 바뀔 때만 `super.update`를 부른다. macOS에서는 항목을 만드는 도중에 부르면 그때마다 트리 전체를 다시 읽어 화면이 멈춘다.
 - **Effective POM 캐시**(`EffectivePomCache`): 모듈 pom 하나를 고치면 그 프로젝트의 모든 모듈을 다시 파싱하지만, Effective POM은 영향을 받는 pom만 다시 계산한다. pom 자신, `<relativePath>`로 이어지는 로컬 부모 pom, `settings.xml`, 상위 폴더들의 `.mvn`이 그대로일 때만 캐시를 쓴다. 파일로 변화를 알 수 없는 경우(저장소의 SNAPSHOT 부모, 파일 유무로 켜지는 프로파일, workspace에서 찾은 다른 위치의 부모)와 실패한 결과는 캐시하지 않는다. 새로고침을 누르면 캐시를 비운다.
-- **로그인 셸 PATH**: 읽지 못하면 5분 동안 다시 시도하지 않는다. 그동안은 흔히 쓰이는 설치 경로에서 mvn을 찾는다.
+- **로그인 셸 PATH**: 외부 mvn을 쓰면 뷰를 열 때 백그라운드에서 미리 읽어(`prefetchLoginShellPath`) 첫 빌드가 기다리지 않게 한다. 미리 읽기의 실패는 기억하지 않고, 빌드할 때 읽지 못하면 5분 동안 다시 시도하지 않는다. 그동안은 흔히 쓰이는 설치 경로에서 mvn을 찾는다.
 
 ## 현재 Require-Bundle 의존성
 

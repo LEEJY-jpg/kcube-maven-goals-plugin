@@ -776,6 +776,34 @@ public final class MavenExecutor
 	 */
 	private static synchronized String loginShellPath()
 	{
+		return loginShellPath(true);
+	}
+
+	/**
+	 * 첫 외부 mvn 실행이 로그인 셸을 기다리지 않도록 PATH를 백그라운드에서 미리 읽어 둔다. 이미 읽었으면 아무 일도 하지 않는다. 읽는 도중에 빌드를
+	 * 시작하면 빌드는 이 조회가 끝나기를 기다렸다가 그 결과를 쓴다.
+	 */
+	public static void prefetchLoginShellPath()
+	{
+		if (WINDOWS || cachedLoginShellPath != null)
+			return;
+		Job job = new Job("Read login shell PATH")
+		{
+			@Override
+			protected IStatus run(IProgressMonitor monitor)
+			{
+				// Eclipse가 시작하는 중에는 바빠서 시간을 넘길 수 있다. 그 실패를 기억하면 첫 빌드가 PATH 없이 실행되므로 기억하지 않는다.
+				loginShellPath(false);
+				return Status.OK_STATUS;
+			}
+		};
+		job.setSystem(true);
+		job.schedule();
+	}
+
+	/** @param rememberFailure 조회에 실패하면 한동안 다시 시도하지 않을지 여부 */
+	private static synchronized String loginShellPath(boolean rememberFailure)
+	{
 		if (cachedLoginShellPath != null)
 			return cachedLoginShellPath;
 		if (WINDOWS)
@@ -816,7 +844,7 @@ public final class MavenExecutor
 			if (p != null)
 				p.destroyForcibly();
 			pool.shutdownNow();
-			loginShellFailed = cachedLoginShellPath == null;
+			loginShellFailed = rememberFailure && cachedLoginShellPath == null;
 			loginShellFailedAt = System.nanoTime();
 			}
 		return cachedLoginShellPath;

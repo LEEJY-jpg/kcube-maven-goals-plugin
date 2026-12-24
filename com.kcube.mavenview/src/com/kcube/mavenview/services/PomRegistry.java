@@ -142,9 +142,9 @@ public final class PomRegistry
 	}
 
 	/**
-	 * pom.xml 하나를 파싱한 결과. {@code root}가 null이면 실패이고 {@code error}에 원인이 있다.
+	 * pom.xml 하나를 파싱한 결과. {@code root}가 null이면 실패이고 {@code error}에 원인이 있다. {@code states}는 읽기 직전의 pom 상태들이다.
 	 */
-	public record Parsed(File file, MavenGoal root, Exception error)
+	public record Parsed(File file, MavenGoal root, Exception error, Map<String, String> states)
 	{
 	}
 
@@ -160,15 +160,19 @@ public final class PomRegistry
 	/** {@link #parse(File)}와 같고, effective가 true면 Effective POM의 플러그인까지 읽는다. 원격 저장소를 읽을 수 있어 monitor로 취소할 수 있다. */
 	public static Parsed parse(File pomFile, boolean effective, IProgressMonitor monitor)
 	{
+		return parse(pomFile, effective ? pom -> EffectivePom.plugins(pom, monitor) : null);
+	}
+
+	static Parsed parse(File pomFile, MavenPomParser.PluginSource effective)
+	{
+		Map<String, String> states = new java.util.HashMap<>();
 		try
 		{
-			return new Parsed(pomFile, MavenPomParser.parseProject(
-				pomFile,
-				effective ? pom -> EffectivePom.plugins(pom, monitor) : null), null);
+			return new Parsed(pomFile, MavenPomParser.parseProject(pomFile, effective, states), null, states);
 		}
 		catch (Exception e)
 		{
-			return new Parsed(pomFile, null, e);
+			return new Parsed(pomFile, null, e, states);
 		}
 	}
 
@@ -187,15 +191,15 @@ public final class PomRegistry
 		{
 			projects.put(key, parsed.root());
 			files.putIfAbsent(key, parsed.file());
-			watcher.remember(key, parsed.root());
+			watcher.remember(key, parsed.root(), parsed.states());
 			return true;
 		}
 		PluginLog.log(IStatus.ERROR, "Failed to parse " + parsed.file(), parsed.error());
-		// 기존 트리를 유지하되 지문은 지금 파일 상태로 갱신한다. 그러지 않으면 깨진 pom이 계속 "변경됨"으로 잡혀
+		// 기존 트리를 유지하되 지문은 방금 읽은 파일 상태로 갱신한다. 그러지 않으면 깨진 pom이 계속 "변경됨"으로 잡혀
 		// 2초마다 같은 실패와 로그, 화면 갱신이 반복된다. 파일이 다시 바뀌면 그때 재시도한다.
 		MavenGoal existing = projects.get(key);
 		if (existing != null)
-			watcher.remember(key, existing);
+			watcher.remember(key, existing, parsed.states());
 		return false;
 	}
 

@@ -21,7 +21,22 @@ public final class PomWatcher
 	/** 프로젝트 트리에 속한 모든 pom.xml(루트 + 모듈)의 현재 상태를 지문으로 기록한다. */
 	public void remember(String key, MavenGoal root)
 	{
-		fingerprints.put(key, fingerprint(root));
+		remember(key, root, Map.of());
+	}
+
+	/**
+	 * 프로젝트 트리에 속한 모든 pom.xml의 상태를 지문으로 기록한다. 현재 상태가 아니라 파싱할 때 읽은 상태(states)를 써서, 그 뒤에 저장된 변경을
+	 * {@link #changed}가 찾아내게 한다. states에 없는 pom은 현재 상태를 쓴다.
+	 */
+	void remember(String key, MavenGoal root, Map<String, String> states)
+	{
+		fingerprints.put(key, fingerprint(root, states));
+	}
+
+	/** 파일이 바뀌었는지 비교할 상태(수정 시각과 크기). */
+	static String stateOf(File file)
+	{
+		return file.lastModified() + "|" + file.length();
 	}
 
 	/** 더 이상 감시하지 않는다. */
@@ -37,31 +52,32 @@ public final class PomWatcher
 		for (Map.Entry<String, MavenGoal> e : projects.entrySet())
 		{
 			String old = fingerprints.get(e.getKey());
-			if (old != null && !old.equals(fingerprint(e.getValue())))
+			if (old != null && !old.equals(fingerprint(e.getValue(), Map.of())))
 				result.add(e.getKey());
 		}
 		return result;
 	}
 
-	private static String fingerprint(MavenGoal root)
+	private static String fingerprint(MavenGoal root, Map<String, String> states)
 	{
 		StringBuilder sb = new StringBuilder();
-		append(root, sb);
+		append(root, states, sb);
 		return sb.toString();
 	}
 
-	private static void append(MavenGoal node, StringBuilder sb)
+	private static void append(MavenGoal node, Map<String, String> states, StringBuilder sb)
 	{
 		if (node.getType() == MavenGoal.Type.PROJECT && node.getPomFile() != null)
 		{
 			File f = node.getPomFile();
-			sb.append(f.getPath()).append('|').append(f.lastModified()).append('|').append(f.length()).append(';');
+			String state = states.get(f.getPath());
+			sb.append(f.getPath()).append('|').append(state != null ? state : stateOf(f)).append(';');
 		}
 		for (MavenGoal child : MavenPomParser.children(node))
 		{
 			// PROJECT와 그 아래 폴더(Modules)만 따라가면 충분하다(goal/execution 노드에는 pom이 없다).
 			if (child.getType() == MavenGoal.Type.PROJECT || child.getType() == MavenGoal.Type.MODULES)
-				append(child, sb);
+				append(child, states, sb);
 		}
 	}
 }

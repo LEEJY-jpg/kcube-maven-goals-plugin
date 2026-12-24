@@ -178,6 +178,43 @@ class PomRegistryTest
 	}
 
 	@Test
+	void changeSavedWhileParsingIsDetectedAfterCommit() throws Exception
+	{
+		Files.createDirectories(tmp.resolve("root/mod"));
+		File mod = Files.writeString(tmp.resolve("root/mod/pom.xml"), POM.formatted("mod")).toFile();
+		File root = Files.writeString(tmp.resolve("root/pom.xml"),
+			"<project><artifactId>root</artifactId><modules><module>mod</module></modules></project>").toFile();
+		for (File edited : List.of(root, mod))
+		{
+			PomRegistry registry = new PomRegistry();
+			// Effective POM을 계산하는 동안(파일은 이미 읽은 뒤) 사용자가 저장한 상황.
+			PomRegistry.Parsed parsed = PomRegistry.parse(root, pom -> {
+				if (pom.getCanonicalFile().equals(edited.getCanonicalFile()))
+					edited.setLastModified(edited.lastModified() + 5000);
+				return List.of();
+			});
+			assertTrue(registry.commit(parsed, false));
+			assertEquals(List.of(PomRegistry.key(root)), registry.changed(), "파싱 중의 변경을 놓치지 않는다: " + edited);
+			assertTrue(registry.register(root));
+			assertTrue(registry.changed().isEmpty(), "다시 파싱하면 변경 없음");
+		}
+	}
+
+	@Test
+	void fixSavedAfterFailedParseIsDetected() throws Exception
+	{
+		PomRegistry registry = new PomRegistry();
+		File a = pom("a", "a");
+		registry.register(a);
+		Files.writeString(a.toPath(), "<project><unclosed>");
+		PomRegistry.Parsed broken = PomRegistry.parse(a);
+		Files.writeString(a.toPath(), POM.formatted("a-fixed")); // 실패를 반영하기 전에 고쳐서 저장
+		a.setLastModified(a.lastModified() + 5000);
+		assertFalse(registry.commit(broken, true));
+		assertEquals(List.of(PomRegistry.key(a)), registry.changed());
+	}
+
+	@Test
 	void commitOnlyIfRegisteredIgnoresProjectsRemovedMeanwhile() throws Exception
 	{
 		PomRegistry registry = new PomRegistry();
