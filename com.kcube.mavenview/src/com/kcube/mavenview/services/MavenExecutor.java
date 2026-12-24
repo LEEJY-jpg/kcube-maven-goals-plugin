@@ -663,10 +663,12 @@ public final class MavenExecutor
 	/** 이 플러그인이 만든 콘솔의 최대 개수. Run with Options의 자유 입력으로 goal 문자열이 계속 달라져도 콘솔이 무한히 늘지 않게 한다. */
 	private static final int MAX_CONSOLES = 10;
 
-	/** 콘솔 로그가 이 글자 수를 넘으면 앞부분을 지운다. 지정하지 않으면 {@code -X} 같은 긴 로그가 메모리에 끝없이 쌓인다. */
-	private static final int CONSOLE_HIGH_WATER_MARK = 4_000_000;
-	/** 콘솔 로그의 앞부분을 지울 때 남기는 글자 수. */
-	private static final int CONSOLE_LOW_WATER_MARK = 3_000_000;
+	/**
+	 * 콘솔 하나가 담는 글자 수의 상한. 상한을 넘으면 오래된 출력부터 지워 하한까지 줄인다. 끝없이 출력하는 빌드(spring-boot:run, -X)가 메모리를
+	 * 계속 차지하지 않게 한다. 지울 때마다 문서를 고쳐 쓰므로 하한과 간격을 넉넉히 둔다.
+	 */
+	private static final int CONSOLE_HIGH_WATER_MARK = 5_000_000;
+	private static final int CONSOLE_LOW_WATER_MARK = 4_000_000;
 
 	/** 이 플러그인이 만든 콘솔("pom경로\tgoal" → 콘솔), 최근 사용 순. UI 스레드({@link #runExternal})에서만 접근한다. */
 	private static final LinkedHashMap<String, MessageConsole> OWN_CONSOLES = new LinkedHashMap<>(16, 0.75f, true);
@@ -757,17 +759,20 @@ public final class MavenExecutor
 
 	private static final int LOGIN_SHELL_TIMEOUT_SECONDS = 5;
 
-	/** PATH를 읽지 못했을 때 다시 시도하기까지의 시간. 빌드할 때마다 {@value #LOGIN_SHELL_TIMEOUT_SECONDS}초씩 기다리지 않게 한다. */
+	private static volatile String cachedLoginShellPath;
+
+	/** 로그인 셸이 PATH를 알려 주지 못하면 이 시간 동안은 다시 묻지 않는다. */
 	private static final long LOGIN_SHELL_RETRY_NANOS = TimeUnit.MINUTES.toNanos(5);
 
-	private static volatile String cachedLoginShellPath;
-	/** 마지막으로 PATH를 읽지 못한 시각({@link System#nanoTime()}). 실패한 적이 없으면 null. */
-	private static Long loginShellFailedAt;
+	/** 마지막 조회가 실패했는지와 그 시각(System.nanoTime). {@link #loginShellPath}의 잠금 안에서만 접근한다. */
+	private static boolean loginShellFailed;
+	private static long loginShellFailedAt;
 
 	/**
 	 * Finder/`open`으로 띄운 Eclipse는 launchd의 최소 PATH만 상속받고, 로그인 셸이 구성하는 PATH는 받지 못한다
 	 * (Homebrew, sdkman, nvm 등). 그래서 터미널에서는 "mvn"이 찾아져도 여기서는 실패하는 경우가 많다. 사용자의 로그인
-	 * 셸에 PATH를 한 번만 물어봐 캐시해 두고, 이후 모든 외부 Maven 실행에 재사용한다.
+	 * 셸에 PATH를 한 번만 물어봐 캐시해 두고, 이후 모든 외부 Maven 실행에 재사용한다. 조회에 실패하면(시간 초과 등) 그것도 잠시 기억해,
+	 * 셸이 느린 환경에서 빌드마다 시간 제한만큼 기다리지 않게 한다. 그동안은 null을 돌려주고 {@link #findMaven}의 기본 경로 탐색에 맡긴다.
 	 */
 	private static synchronized String loginShellPath()
 	{
@@ -775,7 +780,7 @@ public final class MavenExecutor
 			return cachedLoginShellPath;
 		if (WINDOWS)
 			return null; // Windows는 GUI 앱도 시스템 PATH를 그대로 상속받는다.
-		if (loginShellFailedAt != null && System.nanoTime() - loginShellFailedAt < LOGIN_SHELL_RETRY_NANOS)
+		if (loginShellFailed && System.nanoTime() - loginShellFailedAt < LOGIN_SHELL_RETRY_NANOS)
 			return null;
 		String marker = "__KCUBE_PATH__:";
 		Process p = null;
@@ -811,8 +816,9 @@ public final class MavenExecutor
 			if (p != null)
 				p.destroyForcibly();
 			pool.shutdownNow();
+			loginShellFailed = cachedLoginShellPath == null;
+			loginShellFailedAt = System.nanoTime();
 			}
-		loginShellFailedAt = cachedLoginShellPath == null ? System.nanoTime() : null;
 		return cachedLoginShellPath;
 	}
 }

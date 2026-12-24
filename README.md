@@ -68,6 +68,10 @@ Requires Eclipse 2023-09 or later with m2e (included in most Eclipse packages) a
 > This is caused by the many update sites registered in your Eclipse, not by this plug-in.
 > Also make sure only this site is selected under *Work with*.
 
+## Documentation
+- [User manual (Korean)](docs/MANUAL.md)
+- [Installation guide (Korean)](docs/INSTALLATION.md)
+
 ## Project layout
 - `com.kcube.mavenview/` — the plug-in bundle (sources, `plugin.xml`, icons, tests)
 - `com.kcube.mavenview.tests/` — unit-test fragment (runs the sources in `com.kcube.mavenview/test/` during `mvn verify`; not shipped)

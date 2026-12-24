@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -90,10 +91,19 @@ final class MavenGoalLabelProvider extends StyledCellLabelProvider
 	{
 		Object element = cell.getElement();
 		List<StyleRange> styles = new ArrayList<>();
-		cell.setText(label(element, styles));
-		cell.setStyleRanges(styles.toArray(new StyleRange[0]));
+		String newText = label(element, styles);
+		StyleRange[] newStyles = styles.toArray(new StyleRange[0]);
+		StyleRange[] oldStyles = cell.getStyleRanges();
+		// 글자가 바뀌면 setText가 항목을 다시 그린다. 글자는 그대로이고 색만 바뀔 때만 직접 다시 그리게 한다.
+		boolean styleOnly = newText.equals(cell.getText())
+			&& !Arrays.equals(oldStyles == null ? new StyleRange[0] : oldStyles, newStyles);
+		cell.setText(newText);
+		cell.setStyleRanges(newStyles);
 		cell.setFont(getFont(element));
-		super.update(cell);
+		// super.update는 다시 그릴 영역을 구하려고 항목의 위치를 묻는데, macOS에서는 항목을 만드는 도중에 물으면 그때마다 트리 전체를
+		// 다시 읽어 들인다. 항목을 많이 만들 때(전체 펼치기, 다시 파싱) 화면이 멈추므로 꼭 필요할 때만 부른다.
+		if (styleOnly)
+			super.update(cell);
 	}
 
 	/** 노드에 지금 표시해야 할 글자 전체(프로파일, 번호, 빌드 상태 포함). 색은 글자가 정해지면 함께 정해진다. */
