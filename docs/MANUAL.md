@@ -36,25 +36,7 @@ jar 파일을 `dropins`에 넣는 방법은 [설치 방법](INSTALLATION.md)을 
 
 ### 트리
 
-```text
-★ 즐겨찾기
-└─ my-app
-   └─ 개발 빌드  [1]
-my-app  [dev]  ✔ 12s
-├─ Lifecycle
-│  ├─ clean
-│  ├─ ...
-│  └─ deploy
-├─ Plugins
-│  └─ maven-antrun-plugin
-│     ├─ js:run
-│     └─ css:run
-├─ Profiles
-│  ├─ ☑ dev
-│  └─ ☐ prod
-└─ Modules
-   └─ my-app-core
-```
+<img src="images/view.png" alt="Maven Goals 뷰: 즐겨찾기, Lifecycle, Plugins, Profiles, Modules 트리와 빌드 성공 표시" width="638">
 
 | 노드 | 내용 |
 |---|---|
@@ -87,6 +69,8 @@ my-app  [dev]  ✔ 12s
 
 키워드를 입력하면 일치하는 goal만 표시됩니다. `Esc`로 해제합니다.
 
+<img src="images/filter.png" alt="검색창에 run을 입력해 antrun goal만 남은 트리" width="638">
+
 ## 3. pom.xml 등록
 
 다음 중 하나를 뷰로 끌어다 놓습니다.
@@ -108,7 +92,7 @@ my-app  [dev]  ✔ 12s
 
 폴더 노드를 더블클릭하면 접거나 펼칩니다.
 
-플러그인의 execution은 `executionId:goal` 형태로 표시되며, 실행하면 해당 execution의 설정이 그대로 적용됩니다.
+플러그인의 execution은 터미널에서 입력하는 것과 같은 `접두사:goal@executionId` 형태(예: `antrun:run@js`)로 표시되며, 실행하면 해당 execution의 설정이 그대로 적용됩니다.
 
 ### 옵션과 함께 실행
 
@@ -121,6 +105,8 @@ my-app  [dev]  ✔ 12s
 - 스냅샷 업데이트(`-U`)
 - 추가 인자
 - 디버그
+
+<img src="images/run-options.png" alt="옵션과 함께 실행 대화상자" width="477">
 
 ### 여러 goal 실행
 
@@ -218,11 +204,15 @@ my-app  [dev]  ✔ 12s
 - 10초 이상 걸린 빌드가 끝나면 알림이 뜹니다.
 - 빌드가 끝나면 워크스페이스의 프로젝트를 새로고침합니다.
 
+<img src="images/console.png" alt="빌드가 끝난 뒤의 Console 뷰: 모듈별 결과와 BUILD SUCCESS" width="656">
+
 알림과 새로고침은 환경 설정에서 끌 수 있습니다.
 
 ## 11. 환경 설정과 언어
 
 `Preferences > Maven > Maven Goals` 또는 뷰 메뉴(⋮) → **환경 설정...** 에서 엽니다.
+
+<img src="images/preferences.png" alt="Maven Goals 환경 설정 페이지" width="619">
 
 | 항목 | 설명 |
 |---|---|
