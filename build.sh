@@ -7,7 +7,8 @@
 #   ./build.sh --test          단위 테스트(test/)만 컴파일해서 실행 (ECLIPSE_HOME 의 JUnit 번들 사용)
 #
 # 환경변수(생략 시 자동 탐지):
-#   ECLIPSE_HOME  Eclipse.app/Contents/Eclipse 경로 (컴파일 클래스패스 + 설치 대상)
+#   ECLIPSE_HOME  Eclipse.app/Contents/Eclipse 경로 (컴파일 클래스패스 + 설치 대상).
+#                 생략하면 가장 최신 버전을 쓴다. --install 은 Eclipse 가 여러 개면 지정해야 한다.
 #   JAVA_HOME     JDK 17 이상 (--release 17 로 컴파일)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -15,11 +16,22 @@ cd "$ROOT/com.kcube.mavenview"
 
 ECLIPSE_HOME="${ECLIPSE_HOME:-}"
 if [ -z "$ECLIPSE_HOME" ]; then
-	for c in /Applications/Eclipse.app/Contents/Eclipse /Applications/Eclipse_2022.app/Contents/Eclipse; do
-		[ -d "$c/plugins" ] && ECLIPSE_HOME="$c" && break
-	done
+	# 앱 이름과 상관없이 m2e 가 들어 있는 Eclipse 를 모두 찾아 "버전<TAB>경로"로 모은다(버전 오름차순).
+	FOUND="$(for c in /Applications/*clipse*.app "$HOME"/Applications/*clipse*.app "$HOME"/eclipse/*/*clipse*.app; do
+		c="$c/Contents/Eclipse"
+		compgen -G "$c/plugins/org.eclipse.m2e.core_*" >/dev/null || continue
+		printf '%s\t%s\n' "$(sed -n 's/^version=//p' "$c/.eclipseproduct" 2>/dev/null | tr -d '\r')" "$c"
+	done | sort -t. -k1,1n -k2,2n -k3,3n)"
+	# 설치는 그 Eclipse 의 dropins 를 바꾸는 일이므로, 여러 개면 임의로 고르지 않는다.
+	if [ "${1:-}" = "--install" ] && [ "$(echo "$FOUND" | wc -l)" -gt 1 ]; then
+		echo "Eclipse 가 여러 개입니다. 설치할 곳을 ECLIPSE_HOME 으로 지정하세요:"
+		echo "$FOUND" | while IFS="$(printf '\t')" read -r v c; do echo "  ECLIPSE_HOME=\"$c\" ./build.sh --install   # $v"; done
+		exit 1
+	fi
+	ECLIPSE_HOME="$(echo "$FOUND" | tail -1 | cut -f2)"
 fi
-[ -d "${ECLIPSE_HOME:-/nonexistent}/plugins" ] || { echo "ECLIPSE_HOME 을 지정하세요 (…/Eclipse.app/Contents/Eclipse)"; exit 1; }
+[ -d "${ECLIPSE_HOME:-/nonexistent}/plugins" ] || { echo "m2e 가 설치된 Eclipse 를 찾지 못했습니다. ECLIPSE_HOME 을 지정하세요 (…/Eclipse.app/Contents/Eclipse)"; exit 1; }
+echo "Eclipse: $ECLIPSE_HOME"
 
 if [ -z "${JAVA_HOME:-}" ] && [ -x /usr/libexec/java_home ]; then
 	JAVA_HOME="$(/usr/libexec/java_home -v 17+ 2>/dev/null || true)"

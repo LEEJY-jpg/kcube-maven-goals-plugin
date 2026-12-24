@@ -227,7 +227,7 @@ Maven 3.9+ 와 JDK 17+ 가 필요하다. 결과물은 `com.kcube.mavenview.updat
 ./build.sh --test      # 단위 테스트 실행
 ```
 
-`ECLIPSE_HOME`(…/Eclipse.app/Contents/Eclipse)과 `JAVA_HOME`(JDK 17+)은 생략 시 자동 탐지한다.
+`ECLIPSE_HOME`(…/Eclipse.app/Contents/Eclipse)과 `JAVA_HOME`(JDK 17+)은 생략 시 자동 탐지한다. Eclipse는 `/Applications`, `~/Applications`, `~/eclipse/*/`에서 m2e가 들어 있는 것 중 가장 최신 버전을 쓴다. 단, `--install`은 Eclipse가 여러 개면 목록만 보여 주고 멈추므로 `ECLIPSE_HOME`으로 설치할 곳을 지정한다.
 
 ## 빌드 방법 (수동)
 Eclipse 대상 버전의 plugins jar를 클래스패스로 지정해 Java 17로 컴파일한 뒤 jar로 묶는다.
