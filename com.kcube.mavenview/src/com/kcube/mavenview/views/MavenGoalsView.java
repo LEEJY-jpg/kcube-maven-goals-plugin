@@ -32,6 +32,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.KeyAdapter;
 import org.eclipse.swt.events.KeyEvent;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
@@ -40,6 +41,7 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.dnd.DropTarget;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.Text;
+import org.eclipse.swt.widgets.TreeItem;
 import org.eclipse.ui.IMemento;
 import org.eclipse.ui.IViewSite;
 import org.eclipse.ui.PartInitException;
@@ -62,6 +64,7 @@ import com.kcube.mavenview.services.MavenPomParser;
 import com.kcube.mavenview.services.ModuleRun;
 import com.kcube.mavenview.services.PluginLog;
 import com.kcube.mavenview.services.PomRegistry;
+import com.kcube.mavenview.services.ProfileSelection;
 import com.kcube.mavenview.services.ViewPreferences;
 import com.kcube.mavenview.services.RunOptions;
 
@@ -109,6 +112,10 @@ public final class MavenGoalsView extends ViewPart
 	private boolean useExternalMvn;
 	/** 즐겨찾기와 최근 실행 목록. */
 	private final GoalHistory history = new GoalHistory();
+	/** Profiles 노드에서 체크한 프로파일. */
+	private ProfileSelection profiles;
+	/** 마지막 마우스 클릭이 프로파일의 체크박스 글자 위였는지. 그 클릭이 이미 체크를 바꿨으므로 더블클릭으로 다시 바꾸지 않는다. */
+	private boolean profileBoxClicked;
 
 	/** 등록된 pom.xml들의 모델(파싱된 트리, 변경 감시, 저장). */
 	private final PomRegistry registry = new PomRegistry();
@@ -232,7 +239,7 @@ public final class MavenGoalsView extends ViewPart
 
 		viewer = new TreeViewer(parent);
 		viewer.getControl().setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true));
-		// 키보드: DEL=X(삭제) 버튼과 동일, Enter=더블클릭과 동일, F5=새로고침, Ctrl/Cmd+F=검색창 포커스.
+		// 키보드: DEL=X(삭제) 버튼과 동일, Enter=더블클릭과 동일, F5=새로고침, Ctrl/Cmd+F=검색창 포커스, Space=프로파일 체크.
 		viewer.getControl().addKeyListener(new KeyAdapter()
 		{
 			@Override
@@ -245,6 +252,10 @@ public final class MavenGoalsView extends ViewPart
 				else if (e.keyCode == SWT.CR || e.keyCode == SWT.KEYPAD_CR)
 				{
 					activateSelected();
+				}
+				else if (e.character == ' ')
+				{
+					toggleProfiles(selectedProfiles());
 				}
 				else if (e.keyCode == SWT.F5)
 				{
@@ -323,10 +334,24 @@ public final class MavenGoalsView extends ViewPart
 			{
 			}
 		});
-		viewer.setLabelProvider(new MavenGoalLabelProvider(this::isFavorite, this::projectLabel, history::nameOf, this::buildOf));
+		profiles = ViewPreferences.loadProfiles();
+		viewer.setLabelProvider(new MavenGoalLabelProvider(this::isFavorite, this::projectLabel, history::nameOf, this::buildOf, profiles));
 		BuildStatus.addListener(buildListener);
 		ColumnViewerToolTipSupport.enableFor(viewer);
-		viewer.addDoubleClickListener(e -> activateSelected());
+		viewer.addDoubleClickListener(e -> {
+			if (!profileBoxClicked)
+				activateSelected();
+		});
+		viewer.getControl().addListener(SWT.MouseDown, e -> {
+			TreeItem item = e.button == 1 ? viewer.getTree().getItem(new Point(e.x, e.y)) : null;
+			profileBoxClicked = item != null
+				&& item.getData() instanceof MavenGoal g
+				&& g.getType() == MavenGoal.Type.PROFILE
+				&& isOnCheckBox(item, e.x);
+			// 더블클릭의 두 번째 누름(count 2)은 무시해 한 번만 바뀌게 한다.
+			if (profileBoxClicked && e.count == 1)
+				toggleProfiles(List.of((MavenGoal) item.getData()));
+		});
 		viewer.addFilter(new ViewerFilter()
 		{
 			/** 검색어가 비어 있으면 모두 통과시키고, 아니면 검색어와 일치하는 노드(와 그 경로)만 통과시킨다. */
@@ -741,6 +766,10 @@ public final class MavenGoalsView extends ViewPart
 		{
 			runSelectedGoal();
 		}
+		else if (!selectedProfiles().isEmpty())
+		{
+			toggleProfiles(selectedProfiles());
+		}
 		else if (viewer.getSelection() instanceof IStructuredSelection ss
 			&& (ss.getFirstElement() == FavoriteNode.Folder.INSTANCE || ss.getFirstElement() instanceof FavoriteNode.Group))
 		{
@@ -775,6 +804,39 @@ public final class MavenGoalsView extends ViewPart
 			}
 		}
 		return GoalBatch.combine(entries);
+	}
+
+	/** 선택된 프로파일 노드들. */
+	private List<MavenGoal> selectedProfiles()
+	{
+		List<MavenGoal> result = new ArrayList<>();
+		if (viewer.getSelection() instanceof IStructuredSelection ss)
+		{
+			for (Object o : ss.toArray())
+			{
+				if (o instanceof MavenGoal g && g.getType() == MavenGoal.Type.PROFILE)
+					result.add(g);
+			}
+		}
+		return result;
+	}
+
+	/** 프로파일들의 체크를 바꾸고 저장한다. 여럿이면 하나라도 꺼져 있을 때 모두 켜고, 모두 켜져 있으면 모두 끈다. */
+	private void toggleProfiles(List<MavenGoal> nodes)
+	{
+		if (nodes.isEmpty())
+			return;
+		boolean on = !nodes.stream().allMatch(profiles::isChecked);
+		nodes.forEach(p -> profiles.setChecked(p, on));
+		ViewPreferences.saveProfiles(profiles);
+		viewer.refresh();
+	}
+
+	/** x가 프로파일 라벨 맨 앞의 체크박스 글자(☐) 위인지 여부. */
+	private static boolean isOnCheckBox(TreeItem item, int x)
+	{
+		Rectangle text = item.getTextBounds(0);
+		return x >= text.x && x < text.x + text.height;
 	}
 
 	/** 트리에서 노드를 둘 이상 선택했는지 여부. */
@@ -972,7 +1034,9 @@ public final class MavenGoalsView extends ViewPart
 			return;
 		}
 		addRecent(entry);
-		MavenExecutor.run(pom, GoalHistory.goalOf(entry), useExternalMvn, debug);
+		String goals = GoalHistory.goalOf(entry);
+		List<String> active = profiles.activeFor(registry.roots(), GoalHistory.pomOf(entry));
+		MavenExecutor.run(pom, goals, ProfileSelection.withProfiles(goals, active), useExternalMvn, debug);
 	}
 
 	/** 마지막으로 실행한 항목을 다시 실행한다(단축키/뷰 메뉴용). pom이 사라진 항목은 건너뛰고, 실행한 적이 없으면 안내한다. */
@@ -1002,6 +1066,10 @@ public final class MavenGoalsView extends ViewPart
 	private void runWithOptions(File pom, String title, String initialGoals)
 	{
 		RunOptions last = ViewPreferences.loadRunOptions();
+		// 트리에서 체크한 프로파일이 있으면 지난번 값 대신 그것을 채워 둔다.
+		List<String> active = profiles.activeFor(registry.roots(), PomRegistry.key(pom));
+		if (!active.isEmpty())
+			last = last.withProfiles(ProfileSelection.hasProfiles(initialGoals) ? List.of() : active);
 		RunOptionsDialog dialog = new RunOptionsDialog(
 			viewer.getControl().getShell(),
 			title,
@@ -1017,7 +1085,8 @@ public final class MavenGoalsView extends ViewPart
 		if (commandLine.isEmpty())
 			return;
 		addRecent(GoalHistory.entry(PomRegistry.key(pom), commandLine));
-		MavenExecutor.run(pom, commandLine, useExternalMvn, dialog.isDebug());
+		// 대화상자에서 프로파일을 직접 정했으므로 트리에서 체크한 것을 다시 붙이지 않는다.
+		MavenExecutor.run(pom, commandLine, commandLine, useExternalMvn, dialog.isDebug());
 	}
 
 	/** 트리 우클릭 메뉴: 실행 가능한 노드에 대해 Run과 즐겨찾기 추가/해제를 제공한다. */
@@ -1050,6 +1119,12 @@ public final class MavenGoalsView extends ViewPart
 			}
 			if (!(viewer.getSelection() instanceof IStructuredSelection ss) || !(ss.getFirstElement() instanceof MavenGoal g))
 				return;
+			if (g.getType() == MavenGoal.Type.PROFILE)
+			{
+				m.add(action(
+					Messages.get(profiles.isChecked(g) ? "menu.profile.off" : "menu.profile.on"),
+					() -> toggleProfiles(List.of(g))));
+			}
 			if (g.getGoal() != null)
 			{
 				m.add(new Action(Messages.get("menu.run"))

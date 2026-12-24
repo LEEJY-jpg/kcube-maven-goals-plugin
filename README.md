@@ -16,6 +16,7 @@ Eclipse Plug-in for displaying Maven lifecycle phases and plugin goals in an Ant
 - Name and edit favorites, or save a command from *Run with Options* (e.g. "dev build" = `clean install -DskipTests -Pdev`)
 - Colored console for external `mvn`, clickable compiler errors, and a notification when a long build finishes
 - See the last build of each goal and project in the tree: running, succeeded, failed or cancelled, with its duration; *Stop* and the notification work for external `mvn` and the embedded Maven
+- Check profiles in the *Profiles* node to add them (`-P`) to every run of that project and its modules; a command with its own `-P` is left as it is
 - Run a module from the root project together with the modules it depends on (`-pl <module> -am`)
 - Optionally show plugins inherited from parent POMs (effective POM, view menu)
 - Set the Maven executable, `JAVA_HOME` and default arguments in *Preferences > Maven > Maven Goals*
@@ -29,6 +30,7 @@ Eclipse Plug-in for displaying Maven lifecycle phases and plugin goals in an Ant
 By default the tree is built by a lightweight reader of each `pom.xml`, **not** from Maven's effective POM, so it can differ from what Maven really runs:
 - Only plug-ins declared in `<build><plugins>` (and in profiles' `<build><plugins>`) are shown. `<pluginManagement>` and `<reporting>` entries are not.
 - `${...}` references are resolved only from the same file: its `<properties>`, `project.*` / `pom.*` (artifactId, groupId, version, name, parent values) and `project.basedir`. Unresolvable references (system/env variables, settings.xml, profile properties) are shown as-is.
+- *Profiles* lists only the profiles declared in the file itself, not those of a parent POM or `settings.xml` (use *Run with Options...* for them).
 - Plug-ins and executions that come from a **parent POM** or from Maven's default lifecycle bindings are not listed; profile activation is not evaluated.
 
 To list those inherited plug-ins too, turn on *Show Inherited Plugins (Effective POM)* in the view menu (⋮). They are read through m2e and added to the ones declared in the file:

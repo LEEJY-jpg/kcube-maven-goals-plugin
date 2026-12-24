@@ -29,6 +29,10 @@ public final class GoalDescriptions
 				return Messages.find("desc.folder.lifecycle");
 			case MODULES:
 				return Messages.find("desc.folder.modules");
+			case PROFILES:
+				return Messages.find("desc.folder.profiles");
+			case PROFILE:
+				return Messages.get(node.getArguments().length > 0 ? "desc.profile.default" : "desc.profile", node.getName());
 			case PLUGIN:
 				String[] args = node.getArguments();
 				if (args.length == 1)

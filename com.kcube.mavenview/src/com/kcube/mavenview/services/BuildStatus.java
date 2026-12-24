@@ -25,10 +25,11 @@ public final class BuildStatus
 	 *
 	 * @param id 시작한 순서대로 커지는 번호
 	 * @param entry 실행 항목("pom경로\tgoal")
+	 * @param command 실제로 실행한 명령. 체크한 프로파일이 붙어 entry의 goal과 다를 수 있다
 	 * @param startedAt 시작 시각(epoch ms)
 	 * @param elapsed 걸린 시간(ms). 실행 중이면 0
 	 */
-	public record Run(long id, String entry, State state, long startedAt, long elapsed)
+	public record Run(long id, String entry, String command, State state, long startedAt, long elapsed)
 	{
 	}
 
@@ -42,13 +43,13 @@ public final class BuildStatus
 	}
 
 	/** 빌드가 시작됐음을 기록한다. 끝나면 돌려받은 번호로 {@link #finish}를 부른다. */
-	static long start(String entry)
+	static long start(String entry, String command)
 	{
 		long id;
 		synchronized (RUNS)
 		{
 			id = ++lastId;
-			RUNS.put(entry, new Run(id, entry, State.RUNNING, System.currentTimeMillis(), 0));
+			RUNS.put(entry, new Run(id, entry, command, State.RUNNING, System.currentTimeMillis(), 0));
 		}
 		changed();
 		return id;
@@ -64,7 +65,7 @@ public final class BuildStatus
 			if (run == null)
 				return 0;
 			elapsed = Math.max(0, System.currentTimeMillis() - run.startedAt());
-			RUNS.put(run.entry(), new Run(id, run.entry(), state, run.startedAt(), elapsed));
+			RUNS.put(run.entry(), new Run(id, run.entry(), run.command(), state, run.startedAt(), elapsed));
 		}
 		changed();
 		return elapsed;

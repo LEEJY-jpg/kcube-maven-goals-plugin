@@ -23,6 +23,7 @@ import com.kcube.mavenview.services.BuildStatus;
 import com.kcube.mavenview.services.GoalDescriptions;
 import com.kcube.mavenview.services.GoalHistory;
 import com.kcube.mavenview.services.GoalLabels;
+import com.kcube.mavenview.services.ProfileSelection;
 
 /**
  * 트리 노드의 표시 텍스트/글꼴/툴팁. 플러그인 항목은 getArguments()에 [groupId, artifactId]를 담고 있고,
@@ -51,31 +52,43 @@ final class MavenGoalLabelProvider extends StyledCellLabelProvider
 	/** 노드에 표시할 빌드를 찾는 함수. 실행한 적이 없으면 null을 돌려준다. */
 	private final Function<Object, BuildStatus.Run> build;
 
+	/** 체크한 프로파일. */
+	private final ProfileSelection profiles;
+
 	/**
 	 * @param favorite 노드가 즐겨찾기인지 알려주는 함수
 	 * @param projectLabel 즐겨찾기 그룹(pom 경로)의 표시 이름을 만드는 함수
 	 * @param favoriteName 즐겨찾기 항목에 붙인 이름을 찾는 함수(없으면 null)
 	 * @param build 노드에 표시할 빌드를 찾는 함수(없으면 null)
+	 * @param profiles 체크한 프로파일
 	 */
 	MavenGoalLabelProvider(
 		Predicate<MavenGoal> favorite,
 		UnaryOperator<String> projectLabel,
 		UnaryOperator<String> favoriteName,
-		Function<Object, BuildStatus.Run> build)
+		Function<Object, BuildStatus.Run> build,
+		ProfileSelection profiles)
 	{
 		this.favorite = favorite;
 		this.projectLabel = projectLabel;
 		this.favoriteName = favoriteName;
 		this.build = build;
+		this.profiles = profiles;
 	}
 
-	/** 이름 뒤에 마지막 빌드의 상태를 색으로 구분해 붙인다. */
+	/** 이름 뒤에 적용될 프로파일(프로젝트 노드)과 마지막 빌드의 상태를 색으로 구분해 붙인다. */
 	@Override
 	public void update(ViewerCell cell)
 	{
 		Object element = cell.getElement();
 		StringBuilder text = new StringBuilder(getText(element));
 		List<StyleRange> styles = new ArrayList<>();
+		if (element instanceof MavenGoal g && g.getType() == MavenGoal.Type.PROJECT)
+		{
+			List<String> active = profiles.activeFor(g);
+			if (!active.isEmpty())
+				append(text, styles, "[" + String.join(", ", active) + "]", GRAY);
+		}
 		BuildStatus.Run run = build.apply(element);
 		if (run != null)
 			append(text, styles, statusText(run), colorOf(run.state()));
@@ -120,7 +133,7 @@ final class MavenGoalLabelProvider extends StyledCellLabelProvider
 	{
 		String key = "status.tooltip." + run.state().name().toLowerCase(java.util.Locale.ROOT);
 		String startedAt = TIME.format(Instant.ofEpochMilli(run.startedAt()).atZone(ZoneId.systemDefault()));
-		return Messages.get(key, startedAt, BuildLog.duration(run.elapsed())) + "\n  mvn " + GoalHistory.goalOf(run.entry());
+		return Messages.get(key, startedAt, BuildLog.duration(run.elapsed())) + "\n  mvn " + run.command();
 	}
 
 	/** 플러그인 노드는 artifactId만, 그 외 노드는 이름을 그대로 표시한다. */
@@ -140,6 +153,8 @@ final class MavenGoalLabelProvider extends StyledCellLabelProvider
 		// 인자가 하나인 "Plugins" 폴더는 Effective POM을 읽지 못했다는 뜻이다(이유는 툴팁).
 		if (element instanceof MavenGoal g && g.getType() == MavenGoal.Type.PLUGIN && g.getArguments().length == 1)
 			return g.getName() + " \u26a0";
+		if (element instanceof MavenGoal g && g.getType() == MavenGoal.Type.PROFILE)
+			return (profiles.isChecked(g) ? "\u2611 " : "\u2610 ") + g.getName();
 		if (element instanceof MavenGoal g && favorite.test(g))
 			return "★ " + g.getName();
 		return element.toString();

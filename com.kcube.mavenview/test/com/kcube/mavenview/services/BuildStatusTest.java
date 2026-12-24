@@ -16,9 +16,9 @@ class BuildStatusTest
 	{
 		String entry = GoalHistory.entry("/status/a/pom.xml", "test");
 		assertNull(BuildStatus.of(entry));
-		long first = BuildStatus.start(entry);
+		long first = BuildStatus.start(entry, "cmd");
 		assertEquals(State.RUNNING, BuildStatus.of(entry).state());
-		long second = BuildStatus.start(entry);
+		long second = BuildStatus.start(entry, "cmd");
 		BuildStatus.finish(first, State.FAILURE);
 		assertEquals(State.RUNNING, BuildStatus.of(entry).state(), "다시 실행한 뒤 도착한 옛 결과는 버린다");
 		BuildStatus.finish(second, State.SUCCESS);
@@ -30,9 +30,9 @@ class BuildStatusTest
 	{
 		String pom = "/status/b/pom.xml";
 		assertNull(BuildStatus.ofProject(pom));
-		long slow = BuildStatus.start(GoalHistory.entry(pom, "verify"));
-		long quick = BuildStatus.start(GoalHistory.entry(pom, "clean"));
-		BuildStatus.start(GoalHistory.entry("/status/other/pom.xml", "clean"));
+		long slow = BuildStatus.start(GoalHistory.entry(pom, "verify"), "cmd");
+		long quick = BuildStatus.start(GoalHistory.entry(pom, "clean"), "cmd");
+		BuildStatus.start(GoalHistory.entry("/status/other/pom.xml", "clean"), "cmd");
 		BuildStatus.finish(quick, State.SUCCESS);
 		assertEquals(slow, BuildStatus.ofProject(pom).id());
 		BuildStatus.finish(slow, State.FAILURE);
@@ -49,10 +49,10 @@ class BuildStatusTest
 		AtomicInteger calls = new AtomicInteger();
 		Runnable listener = calls::incrementAndGet;
 		BuildStatus.addListener(listener);
-		long id = BuildStatus.start(GoalHistory.entry("/status/c/pom.xml", "test"));
+		long id = BuildStatus.start(GoalHistory.entry("/status/c/pom.xml", "test"), "cmd");
 		BuildStatus.finish(id, State.CANCELLED);
 		BuildStatus.removeListener(listener);
-		BuildStatus.start(GoalHistory.entry("/status/c/pom.xml", "test"));
+		BuildStatus.start(GoalHistory.entry("/status/c/pom.xml", "test"), "cmd");
 		assertEquals(2, calls.get());
 	}
 

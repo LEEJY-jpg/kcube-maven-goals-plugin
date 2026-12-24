@@ -2,6 +2,7 @@ package com.kcube.mavenview.services;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Platform;
@@ -17,6 +18,8 @@ public final class ViewPreferences
 	private static final String PREF_EFFECTIVE_POM = "effectivePom";
 	/** 즐겨찾기/최근 실행을 저장하는 파일 이름. */
 	private static final String HISTORY_FILE = "history.properties";
+	/** 체크한 프로파일을 저장하는 파일 이름. */
+	private static final String PROFILES_FILE = "profiles.properties";
 	/** 예전 버전이 즐겨찾기/최근 실행을 저장하던 preference 키(이전용). */
 	private static final String PREF_FAVORITES = "favoriteGoals";
 	private static final String PREF_FAVORITE_NAMES = "favoriteNames";
@@ -77,10 +80,40 @@ public final class ViewPreferences
 	/** 이 workspace 전용 즐겨찾기/최근 실행 파일(플러그인 state 폴더). */
 	private static HistoryStore historyStore()
 	{
-		return new HistoryStore(Platform.getStateLocation(FrameworkUtil.getBundle(ViewPreferences.class))
-			.append(HISTORY_FILE)
-			.toFile()
-			.toPath());
+		return new HistoryStore(stateFile(HISTORY_FILE));
+	}
+
+	/** 플러그인 state 폴더의 파일. preference와 달리 workspace 설정을 복사할 때 따라가지 않는다. */
+	private static Path stateFile(String name)
+	{
+		return Platform.getStateLocation(FrameworkUtil.getBundle(ViewPreferences.class)).append(name).toFile().toPath();
+	}
+
+	/** 이 workspace에서 체크한 프로파일을 읽는다. */
+	public static ProfileSelection loadProfiles()
+	{
+		ProfileSelection selection = new ProfileSelection();
+		try
+		{
+			selection.load(stateFile(PROFILES_FILE));
+		}
+		catch (Exception e)
+		{
+			PluginLog.log(IStatus.WARNING, "Failed to load the checked profiles", e);
+		}
+		return selection;
+	}
+
+	public static void saveProfiles(ProfileSelection selection)
+	{
+		try
+		{
+			selection.save(stateFile(PROFILES_FILE));
+		}
+		catch (Exception e)
+		{
+			PluginLog.log(IStatus.WARNING, "Failed to persist the checked profiles", e);
+		}
 	}
 
 	/** 이 workspace의 즐겨찾기/최근 실행 목록을 읽어 history에 채운다. 예전 버전이 preference에 저장한 목록은 처음 한 번 옮겨 온다. */

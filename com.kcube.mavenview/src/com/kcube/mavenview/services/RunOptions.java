@@ -17,6 +17,12 @@ public record RunOptions(boolean skipTests, boolean offline, boolean updateSnaps
 	/** 아무 옵션도 켜지 않은 기본값. */
 	public static final RunOptions NONE = new RunOptions(false, false, false, "", "");
 
+	/** 프로파일만 바꾼 옵션. */
+	public RunOptions withProfiles(List<String> ids)
+	{
+		return new RunOptions(skipTests, offline, updateSnapshots, String.join(",", ids), extraArgs);
+	}
+
 	/** goals 뒤에 옵션을 이어 붙인 명령행 문자열(예: "clean install -DskipTests -Pdev")을 만든다. */
 	public String toCommandLine(String goals)
 	{

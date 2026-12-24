@@ -55,41 +55,29 @@ public final class MavenExecutor
 	{
 	}
 
-	/**
-	 * 주어진 노드를 실행한다. LIFECYCLE phase 등은 노드 이름 자체가 goal 문자열이고, EXECUTION 노드는 {@link MavenGoal#getGoal()}에
-	 * "group:artifact:goal@executionId" 형태가 들어있다.
-	 */
-	public static void run(File pom, MavenGoal goal, boolean useExternalMvn)
-	{
-		run(pom, goalString(goal), useExternalMvn);
-	}
-
 	/** 노드에서 Maven에 전달할 실행 문자열을 꺼낸다. EXECUTION은 goal 필드, 그 외(phase 등)는 노드 이름이다. */
 	public static String goalString(MavenGoal goal)
 	{
 		return goal.getType() == MavenGoal.Type.EXECUTION ? goal.getGoal() : goal.getName();
 	}
 
-	/** 실행 문자열(예: "clean install")로 직접 실행한다. 즐겨찾기/최근 실행 목록에서 다시 실행할 때 쓴다. */
-	public static void run(File pom, String goalString, boolean useExternalMvn)
-	{
-		run(pom, goalString, useExternalMvn, false);
-	}
-
 	/**
-	 * 실행 문자열로 실행한다.
+	 * Maven을 실행한다.
 	 *
+	 * @param goalString 트리 노드나 즐겨찾기의 실행 문자열(예: "clean install"). 빌드 상태를 이 항목에 표시한다
+	 * @param command 실제로 실행할 명령. 체크한 프로파일 등이 붙어 goalString과 다를 수 있다
 	 * @param debug true면 Maven과, 빌드가 따로 띄우는 테스트/Spring Boot JVM을 Eclipse 디버거에 연결한다
 	 */
-	public static void run(File pom, String goalString, boolean useExternalMvn, boolean debug)
+	public static void run(File pom, String goalString, String command, boolean useExternalMvn, boolean debug)
 	{
+		String statusEntry = GoalHistory.entry(PomRegistry.key(pom), goalString);
 		if (useExternalMvn)
 		{
-			runExternal(pom, goalString, debug);
+			runExternal(pom, statusEntry, command, debug);
 		}
 		else
 		{
-			runEmbedded(pom, goalString, debug);
+			runEmbedded(pom, statusEntry, command, debug);
 		}
 	}
 
@@ -97,9 +85,9 @@ public final class MavenExecutor
 	// 따라서 Eclipse에 내장된 Maven 런타임이 쓰이고, Console도 Eclipse가 직접 관리한다.
 	// launch()는 동기 호출이고 launch 전 빌드 등으로 오래 걸릴 수 있어 UI 스레드가 아니라 Job에서 부른다.
 	// 런치 진행 상황은 Eclipse가 자체 UI로 보여주므로 이 Job은 system Job으로 숨긴다.
-	private static void runEmbedded(File pom, String goalString, boolean debug)
+	private static void runEmbedded(File pom, String statusEntry, String goalString, boolean debug)
 	{
-		EmbeddedMvnJob job = new EmbeddedMvnJob(pom, goalString, debug);
+		EmbeddedMvnJob job = new EmbeddedMvnJob(pom, statusEntry, goalString, debug);
 		EMBEDDED.add(job);
 		job.schedule();
 	}
@@ -117,13 +105,13 @@ public final class MavenExecutor
 		private volatile ILaunch build;
 		private volatile boolean cancelled;
 
-		EmbeddedMvnJob(File pom, String goalString, boolean debug)
+		EmbeddedMvnJob(File pom, String statusEntry, String goalString, boolean debug)
 		{
 			super("Maven - " + goalString);
 			this.pom = pom;
 			this.goalString = goalString;
 			this.debug = debug;
-			this.statusId = BuildStatus.start(statusEntry(pom, goalString));
+			this.statusId = BuildStatus.start(statusEntry, goalString);
 			setSystem(true);
 			// 런치를 시작하지 못했거나 시작 전에 취소되면 종료 이벤트가 오지 않으므로 여기서 끝낸다.
 			addJobChangeListener(new JobChangeAdapter()
@@ -235,12 +223,6 @@ public final class MavenExecutor
 		if (exit == 0)
 			return State.SUCCESS;
 		return exit == 130 || exit == 143 ? State.CANCELLED : State.FAILURE;
-	}
-
-	/** 트리 노드/즐겨찾기와 같은 형식의 실행 항목. {@link BuildStatus}의 키로 쓴다. */
-	private static String statusEntry(File pom, String goalString)
-	{
-		return GoalHistory.entry(PomRegistry.key(pom), goalString);
 	}
 
 	/** 오래 걸린 빌드면 다른 일을 하던 사용자가 알 수 있게 알림을 띄운다. */
@@ -420,7 +402,7 @@ public final class MavenExecutor
 	}
 
 	// 외부 Maven(설정에서 끄지 않았으면 프로젝트의 mvnw 우선, 없으면 preference/PATH의 mvn)을 호출해 실행한다.
-	private static void runExternal(File pom, String goalString, boolean debug)
+	private static void runExternal(File pom, String statusEntry, String goalString, boolean debug)
 	{
 		String runKey = pom.getAbsolutePath() + "\t" + goalString;
 		// 실행마다 콘솔을 보여준다. 같은 pom의 같은 goal이면 콘솔을 비우고 재사용해 콘솔이 무한정 늘지 않게 한다.
@@ -436,7 +418,7 @@ public final class MavenExecutor
 			return;
 		}
 		console.clearConsole();
-		job.statusId = BuildStatus.start(statusEntry(pom, goalString));
+		job.statusId = BuildStatus.start(statusEntry, goalString);
 
 		// mvn 프로세스는 오래 걸릴 수 있으므로 UI 스레드를 막지 않도록 Job으로 실행한다(Progress 뷰에 표시되고 취소할 수 있다).
 		job.schedule();
