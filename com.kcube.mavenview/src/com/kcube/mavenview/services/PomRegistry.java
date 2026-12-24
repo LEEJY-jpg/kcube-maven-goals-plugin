@@ -86,6 +86,34 @@ public final class PomRegistry
 		return projects.get(key);
 	}
 
+	/** 트리 전체(하위 모듈 포함)에서 해당 키의 프로젝트 노드를 찾는다. 모듈이면서 따로도 등록돼 있으면 모듈 쪽을 돌려준다. 없으면 null. */
+	public MavenGoal projectOf(String key)
+	{
+		MavenGoal found = null;
+		for (MavenGoal root : projects.values())
+		{
+			MavenGoal node = projectOf(root, key);
+			if (node != null && (found == null || found.getParent() == null))
+				found = node;
+		}
+		return found;
+	}
+
+	private static MavenGoal projectOf(MavenGoal node, String key)
+	{
+		if (node.getType() == MavenGoal.Type.PROJECT && key(node.getPomFile()).equals(key))
+			return node;
+		for (MavenGoal child : node.getChildren())
+		{
+			if (child.getType() != MavenGoal.Type.MODULES && child.getType() != MavenGoal.Type.PROJECT)
+				continue;
+			MavenGoal found = projectOf(child, key);
+			if (found != null)
+				return found;
+		}
+		return null;
+	}
+
 	/** 해당 pom.xml이 이미 등록돼 있는지 여부. */
 	public boolean contains(File pomFile)
 	{

@@ -28,6 +28,9 @@
       <command
          id="com.kcube.mavenview.commands.runLast"
          name="%command.runLast.name"/>
+      <command
+         id="com.kcube.mavenview.commands.runTest"
+         name="%command.runTest.name"/>
    </extension>
 
    <extension point="org.eclipse.ui.handlers">
@@ -37,6 +40,9 @@
       <handler
          commandId="com.kcube.mavenview.commands.runLast"
          class="com.kcube.mavenview.handlers.RunLastHandler"/>
+      <handler
+         commandId="com.kcube.mavenview.commands.runTest"
+         class="com.kcube.mavenview.handlers.RunTestHandler"/>
    </extension>
 
    <extension point="org.eclipse.ui.bindings">
@@ -50,6 +56,20 @@
          contextId="org.eclipse.ui.contexts.window"
          schemeId="org.eclipse.ui.defaultAcceleratorConfiguration"
          sequence="M2+M3+F9"/>
+      <key
+         commandId="com.kcube.mavenview.commands.runTest"
+         contextId="org.eclipse.ui.contexts.window"
+         schemeId="org.eclipse.ui.defaultAcceleratorConfiguration"
+         sequence="M2+M3+F10"/>
+   </extension>
+
+   <extension point="org.eclipse.ui.menus">
+      <menuContribution locationURI="popup:#CompilationUnitEditorContext?after=additions">
+         <command
+            commandId="com.kcube.mavenview.commands.runTest"
+            icon="icons/m2.png"
+            style="push"/>
+      </menuContribution>
    </extension>
 
 </plugin>

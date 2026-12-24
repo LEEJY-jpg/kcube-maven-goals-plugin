@@ -14,6 +14,7 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IMenuManager;
 import org.eclipse.jface.action.MenuManager;
@@ -42,6 +43,7 @@ import org.eclipse.swt.dnd.DropTarget;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.Text;
 import org.eclipse.swt.widgets.TreeItem;
+import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IMemento;
 import org.eclipse.ui.IViewSite;
 import org.eclipse.ui.PartInitException;
@@ -69,6 +71,7 @@ import com.kcube.mavenview.services.ResumeHint;
 import com.kcube.mavenview.services.ViewPreferences;
 import com.kcube.mavenview.services.RunOptions;
 import com.kcube.mavenview.services.TestResults;
+import com.kcube.mavenview.services.TestSelector;
 
 /**
  * Maven lifecycle phase/plugin goal을 트리로 보여주는 뷰 본체.
@@ -139,6 +142,8 @@ public final class MavenGoalsView extends ViewPart
 	private IMemento savedState;
 	/** 저장된 상태를 복원했는지. 백그라운드 파싱이 끝나기 전에는 트리가 비어 있어 지금 상태를 저장하면 펼침 정보를 잃는다. */
 	private boolean stateRestored;
+	/** 저장된 pom을 다 읽은 뒤에 할 일. 단축키로 뷰를 막 연 경우처럼 등록된 프로젝트를 알아야 하는 동작을 미룬다. */
+	private final List<Runnable> whenLoaded = new ArrayList<>();
 	private Text filterBox;
 	/** 툴바의 즐겨찾기(별) 버튼. 선택에 따라 아이콘이 바뀐다. */
 	private Action favoritesAction;
@@ -397,6 +402,8 @@ public final class MavenGoalsView extends ViewPart
 			pruneMissingPoms();
 			restoreState();
 			startPomWatch();
+			whenLoaded.forEach(Runnable::run);
+			whenLoaded.clear();
 		});
 	}
 
@@ -1094,6 +1101,47 @@ public final class MavenGoalsView extends ViewPart
 			return;
 		}
 		runEntry(history.recents().get(0));
+	}
+
+	/**
+	 * 편집기의 커서 위치에 있는 테스트를 실행한다. 등록된 멀티 모듈 프로젝트의 모듈이면, 형제 모듈을 install 해 두지 않아도 되도록 루트에서 의존 모듈과 함께
+	 * 실행한다.
+	 */
+	public void runTest(IEditorPart editor)
+	{
+		if (!stateRestored)
+		{
+			whenLoaded.add(() -> runTest(editor));
+			return;
+		}
+		EditorTest test = null;
+		File pom = null;
+		try
+		{
+			test = EditorTest.at(editor);
+			pom = test == null ? null : TestSelector.nearestPom(test.file());
+		}
+		catch (JavaModelException e)
+		{
+			PluginLog.log(IStatus.WARNING, "Cannot find the test in the editor", e);
+		}
+		if (pom == null)
+		{
+			MessageDialog.openInformation(
+				viewer.getControl().getShell(),
+				Messages.get("runTest.none.title"),
+				Messages.get("runTest.none.message"));
+			return;
+		}
+		// Maven은 디스크의 파일을 컴파일하므로 먼저 저장한다. 저장을 취소하면 실행하지 않는다.
+		if (!editor.getSite().getPage().saveEditor(editor, true))
+			return;
+		MavenGoal module = registry.projectOf(PomRegistry.key(pom));
+		String fromRoot = module == null
+			? null : ModuleRun.entryFor(module, TestSelector.rootCommand(test.className(), test.method()));
+		runEntry(fromRoot != null
+			? fromRoot
+			: GoalHistory.entry(PomRegistry.key(pom), TestSelector.command(test.className(), test.method())));
 	}
 
 	/** 대화상자로 goal과 옵션을 정해 실행한다. PROJECT 노드는 기본 goal로 "clean install"을 제안한다. 사용한 옵션은 다음 실행을 위해 저장한다. */
