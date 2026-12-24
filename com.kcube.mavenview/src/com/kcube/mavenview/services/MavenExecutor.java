@@ -663,6 +663,11 @@ public final class MavenExecutor
 	/** 이 플러그인이 만든 콘솔의 최대 개수. Run with Options의 자유 입력으로 goal 문자열이 계속 달라져도 콘솔이 무한히 늘지 않게 한다. */
 	private static final int MAX_CONSOLES = 10;
 
+	/** 콘솔 로그가 이 글자 수를 넘으면 앞부분을 지운다. 지정하지 않으면 {@code -X} 같은 긴 로그가 메모리에 끝없이 쌓인다. */
+	private static final int CONSOLE_HIGH_WATER_MARK = 4_000_000;
+	/** 콘솔 로그의 앞부분을 지울 때 남기는 글자 수. */
+	private static final int CONSOLE_LOW_WATER_MARK = 3_000_000;
+
 	/** 이 플러그인이 만든 콘솔("pom경로\tgoal" → 콘솔), 최근 사용 순. UI 스레드({@link #runExternal})에서만 접근한다. */
 	private static final LinkedHashMap<String, MessageConsole> OWN_CONSOLES = new LinkedHashMap<>(16, 0.75f, true);
 
@@ -680,6 +685,7 @@ public final class MavenExecutor
 		if (existing != null)
 			return existing;
 		MessageConsole console = new MessageConsole(name, null);
+		console.setWaterMarks(CONSOLE_LOW_WATER_MARK, CONSOLE_HIGH_WATER_MARK);
 		BuildConsole.linkSources(console);
 		manager.addConsoles(new IConsole[] {console});
 		OWN_CONSOLES.put(key, console);
@@ -751,7 +757,12 @@ public final class MavenExecutor
 
 	private static final int LOGIN_SHELL_TIMEOUT_SECONDS = 5;
 
+	/** PATH를 읽지 못했을 때 다시 시도하기까지의 시간. 빌드할 때마다 {@value #LOGIN_SHELL_TIMEOUT_SECONDS}초씩 기다리지 않게 한다. */
+	private static final long LOGIN_SHELL_RETRY_NANOS = TimeUnit.MINUTES.toNanos(5);
+
 	private static volatile String cachedLoginShellPath;
+	/** 마지막으로 PATH를 읽지 못한 시각({@link System#nanoTime()}). 실패한 적이 없으면 null. */
+	private static Long loginShellFailedAt;
 
 	/**
 	 * Finder/`open`으로 띄운 Eclipse는 launchd의 최소 PATH만 상속받고, 로그인 셸이 구성하는 PATH는 받지 못한다
@@ -764,6 +775,8 @@ public final class MavenExecutor
 			return cachedLoginShellPath;
 		if (WINDOWS)
 			return null; // Windows는 GUI 앱도 시스템 PATH를 그대로 상속받는다.
+		if (loginShellFailedAt != null && System.nanoTime() - loginShellFailedAt < LOGIN_SHELL_RETRY_NANOS)
+			return null;
 		String marker = "__KCUBE_PATH__:";
 		Process p = null;
 				// 공통 ForkJoinPool을 오염시키지 않도록 전용 스레드로 읽어, 타임아웃시 그 스레드만 정리한다.
@@ -799,6 +812,7 @@ public final class MavenExecutor
 				p.destroyForcibly();
 			pool.shutdownNow();
 			}
+		loginShellFailedAt = cachedLoginShellPath == null ? System.nanoTime() : null;
 		return cachedLoginShellPath;
 	}
 }

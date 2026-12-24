@@ -11,14 +11,18 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Status;
+import org.eclipse.core.runtime.jobs.IJobChangeEvent;
 import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jface.action.Action;
 import org.eclipse.jface.action.IMenuManager;
@@ -107,6 +111,7 @@ public final class MavenGoalsView extends ViewPart
 	private static final int TOP_LEVEL_EXPAND_DEPTH = 2;
 
 	private TreeViewer viewer;
+	private MavenGoalLabelProvider labels;
 	/** 검색창 입력값(소문자, 앞뒤 공백 제거). 비어 있으면 필터 없이 전체를 보여준다. */
 	private String filterText = "";
 	/** 검색 입력 후 이 시간(ms) 동안 추가 입력이 없을 때 한 번만 필터를 적용한다(디바운스). */
@@ -150,6 +155,8 @@ public final class MavenGoalsView extends ViewPart
 	private Runnable pomWatchTask;
 	/** 백그라운드 pom 변경 점검이 진행 중인지(중복 점검 방지). UI 스레드에서만 읽고 쓴다. */
 	private boolean pomCheckRunning;
+	/** 선택한 프로젝트들의 실행 순서를 정하는 중인지(확인 창이 두 번 뜨는 것 방지). UI 스레드에서만 읽고 쓴다. */
+	private boolean sortingEntries;
 	/** pom.xml 드롭을 받기 위한 드롭 대상. 뷰 종료 시 네이티브 핸들을 해제한다. */
 	private DropTarget dropTarget;
 	/** 뷰를 다시 열 때 복원할 저장 상태(펼침/검색어). 없으면 null. */
@@ -356,7 +363,8 @@ public final class MavenGoalsView extends ViewPart
 			}
 		});
 		profiles = ViewPreferences.loadProfiles();
-		viewer.setLabelProvider(new MavenGoalLabelProvider(this::isFavorite, this::projectLabel, history::nameOf, history::numberOf, this::buildOf, profiles));
+		labels = new MavenGoalLabelProvider(this::isFavorite, this::projectLabel, history::nameOf, history::numberOf, this::buildOf, profiles);
+		viewer.setLabelProvider(labels);
 		BuildStatus.addListener(buildListener);
 		ColumnViewerToolTipSupport.enableFor(viewer);
 		viewer.addDoubleClickListener(e -> {
@@ -584,8 +592,34 @@ public final class MavenGoalsView extends ViewPart
 			return;
 		control.getDisplay().asyncExec(() -> {
 			if (!control.isDisposed())
-				viewer.refresh();
+				updateLabels(viewer, labels::textOf);
 		});
+	}
+
+	/**
+	 * 노드 구성은 그대로이고 표시만 바뀌었을 때, 이미 만들어진 항목 중 글자가 달라진 것만 갱신한다. 비용의 대부분은 SWT 항목의 글자를 다시 쓰는
+	 * 일이라, 모든 항목을 갱신하면 {@code viewer.refresh()}보다 빠르지 않다.
+	 *
+	 * @param textOf 노드에 지금 표시해야 할 글자
+	 */
+	static void updateLabels(TreeViewer viewer, Function<Object, String> textOf)
+	{
+		Set<Object> changed = new HashSet<>();
+		collectChanged(viewer.getTree().getItems(), textOf, changed);
+		viewer.update(changed.toArray(), null);
+	}
+
+	private static void collectChanged(TreeItem[] items, Function<Object, String> textOf, Set<Object> changed)
+	{
+		for (TreeItem item : items)
+		{
+			// 한 번도 펼치지 않은 노드 아래에는 데이터가 없는 자리 표시용 항목만 있다.
+			if (item.getData() == null)
+				continue;
+			if (!item.getText().equals(textOf.apply(item.getData())))
+				changed.add(item.getData());
+			collectChanged(item.getItems(), textOf, changed);
+		}
 	}
 
 	/** 뷰가 닫힐 때 외부 선택 추적 리스너와 예약된 타이머 작업, 드롭 대상을 해제한다. */
@@ -858,7 +892,7 @@ public final class MavenGoalsView extends ViewPart
 		boolean on = !nodes.stream().allMatch(profiles::isChecked);
 		nodes.forEach(p -> profiles.setChecked(p, on));
 		ViewPreferences.saveProfiles(profiles);
-		viewer.refresh();
+		updateLabels(viewer, labels::textOf);
 	}
 
 	/** x가 프로파일 라벨 맨 앞의 체크박스 글자(☐) 위인지 여부. */
@@ -892,7 +926,48 @@ public final class MavenGoalsView extends ViewPart
 			entries.forEach(e -> runEntry(e, debug));
 			return;
 		}
-		List<String> ordered = BuildOrder.sort(entries);
+		if (sortingEntries)
+			return;
+		sortingEntries = true;
+		Display display = viewer.getControl().getDisplay();
+		// 순서를 정하려면 하위 모듈까지 pom을 모두 읽어야 하므로 UI 스레드 밖에서 한다.
+		AtomicReference<List<String>> ordered = new AtomicReference<>();
+		Job job = new Job(Messages.get("job.buildOrder"))
+		{
+			@Override
+			protected IStatus run(IProgressMonitor monitor)
+			{
+				ordered.set(BuildOrder.sort(entries));
+				return monitor.isCanceled() ? Status.CANCEL_STATUS : Status.OK_STATUS;
+			}
+		};
+		// 시작하기 전에 취소되면 run()이 불리지 않으므로, 끝난 뒤의 처리는 리스너에서 한다.
+		job.addJobChangeListener(new JobChangeAdapter()
+		{
+			@Override
+			public void done(IJobChangeEvent event)
+			{
+				if (display.isDisposed())
+					return;
+				display.asyncExec(() -> {
+					sortingEntries = false;
+					if (event.getResult().isOK() && !viewer.getControl().isDisposed())
+						confirmAndRun(entries, ordered.get(), debug);
+				});
+			}
+		});
+		job.setPriority(Job.SHORT);
+		job.schedule();
+	}
+
+	/**
+	 * 여러 프로젝트를 차례로 실행할지 동시에 실행할지 물어보고 실행한다.
+	 *
+	 * @param entries 선택한 순서
+	 * @param ordered 의존 순서
+	 */
+	private void confirmAndRun(List<String> entries, List<String> ordered, boolean debug)
+	{
 		StringBuilder message = new StringBuilder(Messages.get("run.confirm.message", entries.size())).append("\n");
 		for (int i = 0; i < Math.min(ordered.size(), MAX_CONFIRM_LINES); i++)
 			message.append('\n').append(i + 1).append(". ").append(entryLabel(ordered.get(i)));

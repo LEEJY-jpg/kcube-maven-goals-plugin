@@ -89,8 +89,23 @@ final class MavenGoalLabelProvider extends StyledCellLabelProvider
 	public void update(ViewerCell cell)
 	{
 		Object element = cell.getElement();
-		StringBuilder text = new StringBuilder(getText(element));
 		List<StyleRange> styles = new ArrayList<>();
+		cell.setText(label(element, styles));
+		cell.setStyleRanges(styles.toArray(new StyleRange[0]));
+		cell.setFont(getFont(element));
+		super.update(cell);
+	}
+
+	/** 노드에 지금 표시해야 할 글자 전체(프로파일, 번호, 빌드 상태 포함). 색은 글자가 정해지면 함께 정해진다. */
+	String textOf(Object element)
+	{
+		return label(element, new ArrayList<>());
+	}
+
+	/** 표시할 글자를 만들고, 색을 입힐 부분을 styles에 담는다. */
+	private String label(Object element, List<StyleRange> styles)
+	{
+		StringBuilder text = new StringBuilder(getText(element));
 		if (element instanceof MavenGoal g && g.getType() == MavenGoal.Type.PROJECT)
 		{
 			List<String> active = profiles.activeFor(g);
@@ -102,10 +117,7 @@ final class MavenGoalLabelProvider extends StyledCellLabelProvider
 		BuildStatus.Run run = build.apply(element);
 		if (run != null)
 			append(text, styles, statusText(run), colorOf(run.state()));
-		cell.setText(text.toString());
-		cell.setStyleRanges(styles.toArray(new StyleRange[0]));
-		cell.setFont(getFont(element));
-		super.update(cell);
+		return text.toString();
 	}
 
 	/** 두 칸 띄우고 색을 입힌 글자를 덧붙인다. */

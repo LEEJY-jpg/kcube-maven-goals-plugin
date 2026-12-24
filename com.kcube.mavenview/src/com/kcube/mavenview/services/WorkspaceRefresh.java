@@ -3,6 +3,7 @@ package com.kcube.mavenview.services;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -42,12 +43,13 @@ final class WorkspaceRefresh
 			protected IStatus run(IProgressMonitor monitor)
 			{
 				List<IContainer> targets = targets(pom);
+				Set<Path> projects = projectDirs(targets);
 				SubMonitor progress = SubMonitor.convert(monitor, targets.size());
 				for (IContainer target : targets)
 				{
 					try
 					{
-						target.refreshLocal(IResource.DEPTH_INFINITE, progress.split(1));
+						refresh(target, projects, progress.split(1));
 					}
 					catch (CoreException e)
 					{
@@ -59,6 +61,49 @@ final class WorkspaceRefresh
 			}
 		};
 		job.schedule();
+	}
+
+	/** targets 중 프로젝트들의 폴더. */
+	private static Set<Path> projectDirs(List<IContainer> targets)
+	{
+		Set<Path> dirs = new HashSet<>();
+		for (IContainer target : targets)
+		{
+			IPath location = target.getLocation();
+			if (target.getType() == IResource.PROJECT && location != null)
+				dirs.add(canonical(location.toFile()));
+		}
+		return dirs;
+	}
+
+	/**
+	 * container를 끝까지 새로고침하되, 안에 있는 다른 프로젝트(projects)의 폴더는 건너뛴다. 멀티 모듈에서 같은 폴더를 부모와 모듈이 거듭 읽지 않게
+	 * 한다. 건너뛴 폴더는 그 프로젝트를 새로고침할 때 Eclipse가 같은 위치의 리소스(alias)에도 변경을 반영한다. 다만 변경만 반영하므로, 부모가 이번에
+	 * 처음 알게 된 폴더는 건너뛰지 않고 전부 읽는다.
+	 */
+	static void refresh(IContainer container, Set<Path> projects, IProgressMonitor monitor) throws CoreException
+	{
+		IPath location = container.getLocation();
+		Path here = location == null ? null : canonical(location.toFile());
+		if (here == null || projects.stream().noneMatch(p -> !p.equals(here) && p.startsWith(here)))
+		{
+			container.refreshLocal(IResource.DEPTH_INFINITE, monitor);
+			return;
+		}
+		Set<IResource> known = Set.of(container.members());
+		SubMonitor progress = SubMonitor.convert(monitor, 100);
+		container.refreshLocal(IResource.DEPTH_ONE, progress.split(5));
+		IResource[] members = container.members();
+		progress.setWorkRemaining(members.length);
+		for (IResource member : members)
+		{
+			SubMonitor step = progress.split(1);
+			if (!(member instanceof IContainer folder))
+				continue;
+			IPath at = folder.getLocation();
+			if (at == null || !known.contains(folder) || !projects.contains(canonical(at.toFile())))
+				refresh(folder, projects, step);
+		}
 	}
 
 	/**
