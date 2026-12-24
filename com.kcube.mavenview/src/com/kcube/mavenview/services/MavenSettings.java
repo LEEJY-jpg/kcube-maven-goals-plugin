@@ -19,6 +19,9 @@ public final class MavenSettings
 	/** 외부 mvn 빌드가 오래 걸렸으면 끝났을 때 알림을 띄울지 여부. */
 	public static final String NOTIFY = "maven.notifyWhenDone";
 
+	/** 빌드가 끝나면 해당 프로젝트를 workspace에서 새로고침할지 여부. */
+	public static final String REFRESH = "maven.refreshAfterBuild";
+
 	/** 유틸리티 클래스이므로 인스턴스를 만들 수 없다. */
 	private MavenSettings()
 	{
@@ -42,6 +45,11 @@ public final class MavenSettings
 	static boolean notifyWhenDone()
 	{
 		return Platform.getPreferencesService().getBoolean(NODE, NOTIFY, true, null);
+	}
+
+	static boolean refreshAfterBuild()
+	{
+		return Platform.getPreferencesService().getBoolean(NODE, REFRESH, true, null);
 	}
 
 	static String defaultArgs()

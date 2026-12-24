@@ -19,6 +19,8 @@ Eclipse Plug-in for displaying Maven lifecycle phases and plugin goals in an Ant
 - Optionally show plugins inherited from parent POMs (effective POM, view menu)
 - Set the Maven executable, `JAVA_HOME` and default arguments in *Preferences > Maven > Maven Goals*
 - Output Maven stdout/stderr to an Eclipse Console
+- Run the last goal again with Alt+Shift+F9 (macOS: Option+Shift+F9)
+- Refresh the built projects in the workspace when a build finishes (can be turned off in the preferences)
 - Reload changed `pom.xml` files automatically, or all of them with *Refresh All* (Cmd/Ctrl+Shift+F5)
 - Eclipse 4.x / Java 17+ target (built with `--release 17`)
 

@@ -25,12 +25,18 @@
       <command
          id="com.kcube.mavenview.commands.refresh"
          name="%command.refresh.name"/>
+      <command
+         id="com.kcube.mavenview.commands.runLast"
+         name="%command.runLast.name"/>
    </extension>
 
    <extension point="org.eclipse.ui.handlers">
       <handler
          commandId="com.kcube.mavenview.commands.refresh"
          class="com.kcube.mavenview.handlers.RefreshHandler"/>
+      <handler
+         commandId="com.kcube.mavenview.commands.runLast"
+         class="com.kcube.mavenview.handlers.RunLastHandler"/>
    </extension>
 
    <extension point="org.eclipse.ui.bindings">
@@ -39,6 +45,11 @@
          contextId="org.eclipse.ui.contexts.window"
          schemeId="org.eclipse.ui.defaultAcceleratorConfiguration"
          sequence="M1+M2+F5"/>
+      <key
+         commandId="com.kcube.mavenview.commands.runLast"
+         contextId="org.eclipse.ui.contexts.window"
+         schemeId="org.eclipse.ui.defaultAcceleratorConfiguration"
+         sequence="M2+M3+F9"/>
    </extension>
 
 </plugin>

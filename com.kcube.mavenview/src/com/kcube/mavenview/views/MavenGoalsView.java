@@ -44,6 +44,8 @@ import org.eclipse.ui.IMemento;
 import org.eclipse.ui.IViewSite;
 import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.dialogs.PreferencesUtil;
+import org.eclipse.ui.menus.CommandContributionItem;
+import org.eclipse.ui.menus.CommandContributionItemParameter;
 import org.eclipse.ui.part.ViewPart;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
 
@@ -72,6 +74,7 @@ import com.kcube.mavenview.services.RunOptions;
 public final class MavenGoalsView extends ViewPart
 {
 	public static final String ID = "com.kcube.mavenview.views.mavenGoals";
+	private static final String RUN_LAST_COMMAND = "com.kcube.mavenview.commands.runLast";
 	private static final String MEMENTO_TREE = "tree";
 	private static final String MEMENTO_EXPANDED = "expanded";
 	private static final String MEMENTO_PATH = "path";
@@ -687,6 +690,10 @@ public final class MavenGoalsView extends ViewPart
 			}
 		};
 		effective.setChecked(ViewPreferences.effectivePom());
+		// 커맨드로 넣어야 메뉴에 단축키가 함께 표시된다.
+		getViewSite().getActionBars().getMenuManager().add(new CommandContributionItem(new CommandContributionItemParameter(
+			getSite(), null, RUN_LAST_COMMAND, CommandContributionItem.STYLE_PUSH)));
+		getViewSite().getActionBars().getMenuManager().add(new Separator());
 		getViewSite().getActionBars().getMenuManager().add(effective);
 		// 뷰 메뉴(⋮)에서 설정 페이지를 바로 연다.
 		getViewSite().getActionBars().getMenuManager().add(action(Messages.get("menu.preferences"), () ->
@@ -936,6 +943,21 @@ public final class MavenGoalsView extends ViewPart
 		}
 		addRecent(entry);
 		MavenExecutor.run(pom, GoalHistory.goalOf(entry), useExternalMvn, debug);
+	}
+
+	/** 마지막으로 실행한 항목을 다시 실행한다(단축키/뷰 메뉴용). pom이 사라진 항목은 건너뛰고, 실행한 적이 없으면 안내한다. */
+	public void runLast()
+	{
+		pruneMissingPoms();
+		if (history.recents().isEmpty())
+		{
+			MessageDialog.openInformation(
+				viewer.getControl().getShell(),
+				Messages.get("runLast.none.title"),
+				Messages.get("runLast.none.message"));
+			return;
+		}
+		runEntry(history.recents().get(0));
 	}
 
 	/** 대화상자로 goal과 옵션을 정해 실행한다. PROJECT 노드는 기본 goal로 "clean install"을 제안한다. 사용한 옵션은 다음 실행을 위해 저장한다. */

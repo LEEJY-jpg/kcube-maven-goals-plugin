@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
 import org.eclipse.core.runtime.IProgressMonitor;
@@ -120,8 +121,11 @@ public final class MavenExecutor
 					wc.setAttribute(MavenLaunchConstants.ATTR_POM_DIR, pom.getParentFile().getAbsolutePath());
 					wc.setAttribute(MavenLaunchConstants.ATTR_GOALS, goals);
 					ILaunch build = wc.launch(debug ? ILaunchManager.DEBUG_MODE : ILaunchManager.RUN_MODE, monitor);
-					if (forks != null)
-						closeWhenTerminated(forks, build);
+					ILaunch forkSession = forks;
+					whenTerminated(build, () -> {
+						MavenDebug.close(forkSession);
+						WorkspaceRefresh.schedule(pom);
+					});
 				}
 				catch (Exception e)
 				{
@@ -135,30 +139,32 @@ public final class MavenExecutor
 		job.schedule();
 	}
 
-	/** build 런치가 끝나면 forks 디버그 세션을 닫는다. */
-	private static void closeWhenTerminated(ILaunch forks, ILaunch build)
+	/** build 런치가 끝나면 action을 한 번 실행한다. 이미 끝났으면 바로 실행한다. */
+	private static void whenTerminated(ILaunch build, Runnable action)
 	{
+		AtomicBoolean done = new AtomicBoolean();
 		ILaunchManager manager = DebugPlugin.getDefault().getLaunchManager();
 		ILaunchesListener2 listener = new ILaunchesListener2()
 		{
 			@Override
 			public void launchesTerminated(ILaunch[] launches)
 			{
-				closeIfDone(launches);
+				finishIfDone(launches);
 			}
 
 			@Override
 			public void launchesRemoved(ILaunch[] launches)
 			{
-				closeIfDone(launches);
+				finishIfDone(launches);
 			}
 
-			private void closeIfDone(ILaunch[] launches)
+			private void finishIfDone(ILaunch[] launches)
 			{
 				if (List.of(launches).contains(build))
 				{
 					manager.removeLaunchListener(this);
-					MavenDebug.close(forks);
+					if (done.compareAndSet(false, true))
+						action.run();
 				}
 			}
 
@@ -177,7 +183,8 @@ public final class MavenExecutor
 		if (build.isTerminated() || !build.hasChildren())
 		{
 			manager.removeLaunchListener(listener);
-			MavenDebug.close(forks);
+			if (done.compareAndSet(false, true))
+				action.run();
 		}
 	}
 
@@ -431,6 +438,9 @@ public final class MavenExecutor
 			finally
 			{
 				MavenDebug.close(debugSession);
+				// 실패하거나 취소된 빌드도 파일을 바꿨을 수 있다(예: clean 후 컴파일 실패).
+				if (process != null)
+					WorkspaceRefresh.schedule(pom);
 			}
 		}
 

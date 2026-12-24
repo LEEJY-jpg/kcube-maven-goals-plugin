@@ -29,6 +29,7 @@ public final class MavenGoalsPreferencePage extends FieldEditorPreferencePage im
 		ScopedPreferenceStore store = new ScopedPreferenceStore(InstanceScope.INSTANCE, MavenSettings.NODE);
 		store.setDefault(MavenSettings.USE_WRAPPER, true);
 		store.setDefault(MavenSettings.NOTIFY, true);
+		store.setDefault(MavenSettings.REFRESH, true);
 		setPreferenceStore(store);
 		setDescription(Messages.get("prefs.description"));
 	}
@@ -68,6 +69,11 @@ public final class MavenGoalsPreferencePage extends FieldEditorPreferencePage im
 		addField(new BooleanFieldEditor(
 			MavenSettings.NOTIFY,
 			Messages.get("prefs.notify"),
+			getFieldEditorParent()));
+
+		addField(new BooleanFieldEditor(
+			MavenSettings.REFRESH,
+			Messages.get("prefs.refresh"),
 			getFieldEditorParent()));
 	}
 }
