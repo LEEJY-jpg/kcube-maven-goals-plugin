@@ -1810,6 +1810,7 @@ public final class MavenGoalsView extends ViewPart
 	public void refreshAll()
 	{
 		PomRegistry.clearKeyCache();
+		PomRegistry.clearEffectivePomCache();
 		pruneMissingPoms();
 		reparseKeepingExpansion(registry.keys(), null);
 	}

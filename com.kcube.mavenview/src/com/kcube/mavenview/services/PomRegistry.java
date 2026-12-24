@@ -62,6 +62,12 @@ public final class PomRegistry
 		KEY_CACHE.clear();
 	}
 
+	/** Effective POM 캐시를 비운다. 파일만으로는 알 수 없는 변화(다시 배포된 부모 POM 등)까지 반영하도록 사용자가 새로고침할 때 부른다. */
+	public static void clearEffectivePomCache()
+	{
+		EffectivePom.clearCache();
+	}
+
 	/** 해당 키로 처음 등록된 원래 pom 파일. 등록되지 않은 키(예: 저장된 즐겨찾기 항목)는 키 경로 그대로의 파일. */
 	public File fileOf(String key)
 	{
