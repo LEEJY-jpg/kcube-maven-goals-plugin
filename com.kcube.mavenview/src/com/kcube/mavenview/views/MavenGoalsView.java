@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Collectors;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
@@ -30,6 +31,9 @@ import org.eclipse.jface.viewers.ViewerFilter;
 import org.eclipse.jface.window.Window;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.dnd.Transfer;
+import org.eclipse.swt.dnd.TextTransfer;
+import org.eclipse.swt.dnd.Clipboard;
 import org.eclipse.swt.events.KeyAdapter;
 import org.eclipse.swt.events.KeyEvent;
 import org.eclipse.swt.graphics.Point;
@@ -73,6 +77,7 @@ import com.kcube.mavenview.services.ProfileSelection;
 import com.kcube.mavenview.services.ResumeHint;
 import com.kcube.mavenview.services.ViewPreferences;
 import com.kcube.mavenview.services.RunOptions;
+import com.kcube.mavenview.services.ShellCommand;
 import com.kcube.mavenview.services.TestResults;
 import com.kcube.mavenview.services.TestSelector;
 
@@ -1092,6 +1097,25 @@ public final class MavenGoalsView extends ViewPart
 			m.add(action(menuText(Messages.get("menu.resume", run.resumeFrom())), () -> resume(run)));
 	}
 
+	/** 항목들을 실행하는 터미널 명령을 한 줄에 하나씩 클립보드에 복사하는 메뉴. */
+	private Action copyCommandAction(List<String> entries)
+	{
+		return action(Messages.get("menu.copyCommand"), () -> {
+			String text = entries.stream()
+				.map(e -> ShellCommand.of(registry.fileOf(GoalHistory.pomOf(e)), commandOf(e)))
+				.collect(Collectors.joining(System.lineSeparator()));
+			Clipboard clipboard = new Clipboard(viewer.getControl().getDisplay());
+			try
+			{
+				clipboard.setContents(new Object[] { text }, new Transfer[] { TextTransfer.getInstance() });
+			}
+			finally
+			{
+				clipboard.dispose();
+			}
+		});
+	}
+
 	/** 테스트 결과를 JUnit 뷰로 여는 메뉴를 추가한다. 프로젝트 노드에는 항상, goal과 즐겨찾기에는 이번 세션에 실행한 적이 있을 때만 보인다. */
 	private void addTestResultsAction(IMenuManager m, File pom, BuildStatus.Run run, boolean project)
 	{
@@ -1285,6 +1309,7 @@ public final class MavenGoalsView extends ViewPart
 				m.add(action(Messages.get("menu.debug"), () -> runEntry(favorite.entry(), true)));
 				addResumeAction(m, buildOf(favorite));
 				addTestResultsAction(m, registry.fileOf(GoalHistory.pomOf(favorite.entry())), buildOf(favorite), false);
+				m.add(copyCommandAction(List.of(favorite.entry())));
 				m.add(new Separator());
 				m.add(action(Messages.get("favorites.edit"), () -> editFavorite(favorite.entry(), favorite.entry())));
 				m.add(shortcutMenu(favorite.entry()));
@@ -1325,6 +1350,8 @@ public final class MavenGoalsView extends ViewPart
 			addResumeAction(m, buildOf(g));
 			if (g.getGoal() != null || g.getType() == MavenGoal.Type.PROJECT)
 				addTestResultsAction(m, g.resolvePomFile(), buildOf(g), g.getType() == MavenGoal.Type.PROJECT);
+			if (g.getGoal() != null)
+				m.add(copyCommandAction(selectedEntries()));
 			addRootRunActions(m, List.of(g));
 			if (g.getType() == MavenGoal.Type.PROJECT)
 			{
@@ -1363,6 +1390,7 @@ public final class MavenGoalsView extends ViewPart
 				? Messages.get("menu.runCombined", GoalLabels.shorten(GoalHistory.goalOf(entries.get(0))))
 				: Messages.get("menu.runProjects", entries.size());
 			m.add(action(menuText(label), this::runSelectedGoal));
+			m.add(copyCommandAction(entries));
 		}
 		if (viewer.getSelection() instanceof IStructuredSelection ss)
 			addRootRunActions(m, ss.toList());

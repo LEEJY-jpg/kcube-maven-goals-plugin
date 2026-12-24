@@ -22,6 +22,7 @@ Eclipse Plug-in for displaying Maven lifecycle phases and plugin goals in an Ant
 - Run the test method or class at the cursor of the Java editor with Maven: Alt+Shift+F10 (macOS: Option+Shift+F10) or the editor context menu
 - Run goals of several projects one after another in dependency order, stopping at the first failure, or all at the same time
 - Run the first nine favorites with Alt+Shift+1..9 (macOS: Option+Shift+1..9); the number is shown next to the favorite and can be changed from its context menu
+- Copy the equivalent `mvn -f ...` command (checked profiles and default arguments included) from the context menu to run it in a terminal
 - Run a module from the root project together with the modules it depends on (`-pl <module> -am`)
 - Optionally show plugins inherited from parent POMs (effective POM, view menu)
 - Set the Maven executable, `JAVA_HOME` and default arguments in *Preferences > Maven > Maven Goals*
