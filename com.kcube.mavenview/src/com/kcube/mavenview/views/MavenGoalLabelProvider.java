@@ -60,6 +60,9 @@ final class MavenGoalLabelProvider extends ColumnLabelProvider
 			return projectLabel.apply(g.pom());
 		if (element instanceof MavenGoal g && isPluginEntry(g))
 			return g.getArguments()[1];
+		// 인자가 하나인 "Plugins" 폴더는 Effective POM을 읽지 못했다는 뜻이다(이유는 툴팁).
+		if (element instanceof MavenGoal g && g.getType() == MavenGoal.Type.PLUGIN && g.getArguments().length == 1)
+			return g.getName() + " \u26a0";
 		if (element instanceof MavenGoal g && favorite.test(g))
 			return "★ " + g.getName();
 		return element.toString();

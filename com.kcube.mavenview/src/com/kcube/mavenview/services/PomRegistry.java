@@ -9,7 +9,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.NullProgressMonitor;
 
 import com.kcube.mavenview.model.MavenGoal;
 
@@ -103,9 +105,17 @@ public final class PomRegistry
 	 */
 	public static Parsed parse(File pomFile)
 	{
+		return parse(pomFile, false, new NullProgressMonitor());
+	}
+
+	/** {@link #parse(File)}와 같고, effective가 true면 Effective POM의 플러그인까지 읽는다. 원격 저장소를 읽을 수 있어 monitor로 취소할 수 있다. */
+	public static Parsed parse(File pomFile, boolean effective, IProgressMonitor monitor)
+	{
 		try
 		{
-			return new Parsed(pomFile, MavenPomParser.parseProject(pomFile), null);
+			return new Parsed(pomFile, MavenPomParser.parseProject(
+				pomFile,
+				effective ? pom -> EffectivePom.plugins(pom, monitor) : null), null);
 		}
 		catch (Exception e)
 		{

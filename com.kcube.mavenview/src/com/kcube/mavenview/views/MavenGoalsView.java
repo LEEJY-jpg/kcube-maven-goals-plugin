@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
@@ -55,6 +56,7 @@ import com.kcube.mavenview.services.GoalHistory;
 import com.kcube.mavenview.services.GoalLabels;
 import com.kcube.mavenview.services.MavenExecutor;
 import com.kcube.mavenview.services.MavenPomParser;
+import com.kcube.mavenview.services.ModuleRun;
 import com.kcube.mavenview.services.PluginLog;
 import com.kcube.mavenview.services.PomRegistry;
 import com.kcube.mavenview.services.ViewPreferences;
@@ -106,6 +108,9 @@ public final class MavenGoalsView extends ViewPart
 
 	/** 등록된 pom.xml들의 모델(파싱된 트리, 변경 감시, 저장). */
 	private final PomRegistry registry = new PomRegistry();
+
+	/** pom 파싱 Job들이 겹치지 않게 하는 잠금(요청한 순서대로). */
+	private final ReentrantLock parseLock = new ReentrantLock(true);
 
 	private static final int POM_WATCH_INTERVAL_MS = 2000;
 
@@ -374,12 +379,25 @@ public final class MavenGoalsView extends ViewPart
 			return;
 		}
 		Display display = viewer.getControl().getDisplay();
+		boolean effective = ViewPreferences.effectivePom();
 		Job job = new Job("Parse pom.xml")
 		{
 			@Override
 			protected IStatus run(IProgressMonitor monitor)
 			{
-				List<PomRegistry.Parsed> results = files.stream().map(PomRegistry::parse).toList();
+				List<PomRegistry.Parsed> results;
+				// 한 번에 하나씩 파싱한다. Effective POM 설정을 바꾼 직후 옛 설정의 느린 파싱이 뒤늦게 끝나 새 결과를 덮어쓰는 것을 막는다.
+				parseLock.lock();
+				try
+				{
+					// 설정은 잠금을 얻은 뒤에 읽어야 마지막 파싱이 최신 설정을 따른다.
+					boolean inherited = ViewPreferences.effectivePom();
+					results = files.stream().map(f -> PomRegistry.parse(f, inherited, monitor)).toList();
+				}
+				finally
+				{
+					parseLock.unlock();
+				}
 				if (!display.isDisposed())
 				{
 					display.asyncExec(() -> {
@@ -393,7 +411,8 @@ public final class MavenGoalsView extends ViewPart
 				return Status.OK_STATUS;
 			}
 		};
-		job.setSystem(true);
+		// Effective POM은 부모 POM을 내려받느라 오래 걸릴 수 있으므로 Progress 뷰에 보여 준다.
+		job.setSystem(!effective);
 		job.schedule();
 	}
 
@@ -658,6 +677,17 @@ public final class MavenGoalsView extends ViewPart
 				ViewPreferences.setUseExternalMvn(value);
 			}
 		}, createFavoritesAction());
+		Action effective = new Action(Messages.get("menu.effectivePom"), Action.AS_CHECK_BOX)
+		{
+			@Override
+			public void run()
+			{
+				ViewPreferences.setEffectivePom(isChecked());
+				refreshAll();
+			}
+		};
+		effective.setChecked(ViewPreferences.effectivePom());
+		getViewSite().getActionBars().getMenuManager().add(effective);
 		// 뷰 메뉴(⋮)에서 설정 페이지를 바로 연다.
 		getViewSite().getActionBars().getMenuManager().add(action(Messages.get("menu.preferences"), () ->
 			PreferencesUtil.createPreferenceDialogOn(
@@ -991,6 +1021,7 @@ public final class MavenGoalsView extends ViewPart
 					}
 				});
 			}
+			addRootRunActions(m, List.of(g));
 			if (g.getType() == MavenGoal.Type.PROJECT)
 			{
 				m.add(new Action(Messages.get("menu.remove"))
@@ -1029,6 +1060,8 @@ public final class MavenGoalsView extends ViewPart
 				: Messages.get("menu.runProjects", entries.size());
 			m.add(action(menuText(label), this::runSelectedGoal));
 		}
+		if (viewer.getSelection() instanceof IStructuredSelection ss)
+			addRootRunActions(m, ss.toList());
 		if (entries.size() == 1)
 		{
 			String entry = entries.get(0);
@@ -1044,6 +1077,23 @@ public final class MavenGoalsView extends ViewPart
 			&& Arrays.stream(ss.toArray()).allMatch(o -> o instanceof MavenGoal g && g.getType() == MavenGoal.Type.PROJECT))
 		{
 			m.add(action(Messages.get("menu.remove"), this::removeSelected));
+		}
+	}
+
+	/** 하위 모듈의 phase나 모듈 자체를 선택했으면 루트에서 의존 모듈과 함께(-pl ... -am) 실행하는 메뉴를 추가한다. */
+	private void addRootRunActions(IMenuManager m, List<?> selection)
+	{
+		String entry = ModuleRun.entryFor(selection);
+		if (entry != null)
+		{
+			m.add(action(menuText(Messages.get("menu.runFromRoot", ModuleRun.selector(entry))), () -> runEntry(entry)));
+		}
+		else if (selection.size() == 1 && selection.get(0) instanceof MavenGoal g && g.getType() == MavenGoal.Type.PROJECT)
+		{
+			String forModule = ModuleRun.entryFor(g, "clean install");
+			if (forModule != null)
+				m.add(action(Messages.get("menu.runFromRootWithOptions"), () -> runWithOptions(
+					registry.fileOf(GoalHistory.pomOf(forModule)), g.getName(), GoalHistory.goalOf(forModule))));
 		}
 	}
 

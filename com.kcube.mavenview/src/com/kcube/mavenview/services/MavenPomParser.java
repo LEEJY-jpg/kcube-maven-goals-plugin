@@ -78,7 +78,35 @@ public final class MavenPomParser
 	/** pom.xml을 파싱해 Lifecycle/Plugins를 자식으로 가진 PROJECT 루트 노드를 만든다. */
 	public static MavenGoal parseProject(File pom) throws Exception
 	{
-		return parseProject(pom, null, new java.util.HashSet<>());
+		return parseProject(pom, (PluginSource) null);
+	}
+
+	/** Effective POM에서 얻은 플러그인 하나. */
+	record EffectivePlugin(String groupId, String artifactId, List<Execution> executions)
+	{
+	}
+
+	/** 플러그인의 execution 하나. */
+	record Execution(String id, List<String> goals)
+	{
+	}
+
+	/** pom의 Effective POM에 있는 플러그인들을 구하는 방법. */
+	@FunctionalInterface
+	interface PluginSource
+	{
+		List<EffectivePlugin> pluginsOf(File pom) throws Exception;
+	}
+
+	/**
+	 * pom.xml을 파싱하고, effective가 있으면 부모 POM 등에서 물려받은 플러그인까지 더한다. Effective POM을 구하지 못한 프로젝트는 pom.xml에 선언된
+	 * 플러그인만 보여 주고, 그 사실을 "Plugins" 노드의 인자(실패 이유)로 남긴다.
+	 *
+	 * @param effective Effective POM을 구하는 방법. null이면 pom.xml에 선언된 것만 본다
+	 */
+	static MavenGoal parseProject(File pom, PluginSource effective) throws Exception
+	{
+		return parseProject(pom, null, new java.util.HashSet<>(), effective);
 	}
 
 	/**
@@ -87,7 +115,20 @@ public final class MavenPomParser
 	 * @param parent 상위 프로젝트 노드(최상위면 null)
 	 * @param visited 이미 파싱한 pom의 정규 경로. 순환 참조로 무한 재귀하는 것을 막는다.
 	 */
-	private static MavenGoal parseProject(File pom, MavenGoal parent, java.util.Set<String> visited) throws Exception
+	/** 사용자에게 보여 줄 실패 이유. m2e의 예외 메시지는 "Could not read maven project"뿐이라 가장 안쪽 원인의 메시지를 쓴다. */
+	private static String reason(Throwable e)
+	{
+		Throwable cause = e;
+		while (cause.getCause() != null && cause.getCause() != cause)
+			cause = cause.getCause();
+		return cause.getMessage() == null ? cause.toString() : cause.getMessage();
+	}
+
+	private static MavenGoal parseProject(
+		File pom,
+		MavenGoal parent,
+		java.util.Set<String> visited,
+		PluginSource effective) throws Exception
 		{
 		visited.add(pom.getCanonicalPath());
 		Document d = newSecureDocumentBuilder().parse(pom);
@@ -109,11 +150,25 @@ public final class MavenPomParser
 			addChild(lifecycle, new MavenGoal(phase, phase, MavenGoal.Type.GOAL, lifecycle));
 		}
 
-		MavenGoal plugins = new MavenGoal("Plugins", null, MavenGoal.Type.PLUGIN, projectRoot);
+		List<EffectivePlugin> inherited = List.of();
+		String[] failure = {};
+		if (effective != null)
+		{
+			try
+			{
+				inherited = effective.pluginsOf(pom);
+			}
+			catch (Exception e)
+			{
+				PluginLog.log(IStatus.WARNING, "Cannot compute the effective POM of " + pom, e);
+				failure = new String[] {reason(e)};
+			}
+		}
+		MavenGoal plugins = new MavenGoal("Plugins", null, MavenGoal.Type.PLUGIN, projectRoot, failure);
 		addChild(projectRoot, plugins);
-		parsePlugins(plugins, declaredPlugins(project), props, props.resolve(text(project, "packaging")));
+		parsePlugins(plugins, declaredPlugins(project), inherited, props, props.resolve(text(project, "packaging")));
 
-		parseModules(projectRoot, pom, project, visited, props);
+		parseModules(projectRoot, pom, project, visited, props, effective);
 
 		return projectRoot;
 	}
@@ -154,7 +209,8 @@ public final class MavenPomParser
 		File pom,
 		Element project,
 		java.util.Set<String> visited,
-		PomProperties props)
+		PomProperties props,
+		PluginSource effective)
 	{
 		Element modules = directChild(project, "modules");
 		if (modules == null)
@@ -171,7 +227,7 @@ public final class MavenPomParser
 			try
 			{
 				if (modulePom.isFile() && !visited.contains(modulePom.getCanonicalPath()))
-					addChild(folder, parseProject(modulePom, folder, visited));
+					addChild(folder, parseProject(modulePom, folder, visited, effective));
 			}
 			catch (Exception e)
 			{
@@ -244,9 +300,14 @@ public final class MavenPomParser
 
 	/**
 	 * 플러그인 선언들을 읽어 "Plugins" 노드 아래에 플러그인별 하위 트리를 만든다. 같은 플러그인이 기본 빌드와 프로파일에 함께 선언돼 있으면
-	 * 노드는 하나로 합치고 execution만 더한다. 끝으로 잘 알려진 플러그인에는 {@link KnownGoals}의 대표 goal을 덧붙인다.
+	 * 노드는 하나로 합치고 execution만 더한다. Effective POM의 플러그인(inherited)도 같은 방식으로 뒤에 합친다. 끝으로 잘 알려진 플러그인에는 {@link KnownGoals}의 대표 goal을 덧붙인다.
 	 */
-	private static void parsePlugins(MavenGoal plugins, List<Element> declarations, PomProperties props, String packaging)
+	private static void parsePlugins(
+		MavenGoal plugins,
+		List<Element> declarations,
+		List<EffectivePlugin> inherited,
+		PomProperties props,
+		String packaging)
 	{
 		java.util.Map<String, MavenGoal> byId = new java.util.HashMap<>();
 		for (Element p : declarations)
@@ -275,6 +336,13 @@ public final class MavenPomParser
 					addGoal(plugin, group, artifact, props.resolve(raw.trim()), id);
 				}
 			}
+		}
+
+		for (EffectivePlugin p : inherited)
+		{
+			MavenGoal plugin = pluginNode(plugins, byId, p.groupId(), p.artifactId());
+			for (Execution e : p.executions())
+				e.goals().forEach(goal -> addGoal(plugin, p.groupId(), p.artifactId(), goal, e.id()));
 		}
 
 		String implicit = packaging == null ? null : PACKAGING_PLUGINS.get(packaging.trim());

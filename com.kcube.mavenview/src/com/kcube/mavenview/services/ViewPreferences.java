@@ -9,6 +9,7 @@ public final class ViewPreferences
 {
 	private static final String PREFS_NODE = "com.kcube.mavenview";
 	private static final String PREF_USE_EXTERNAL_MVN = "useExternalMvn";
+	private static final String PREF_EFFECTIVE_POM = "effectivePom";
 	private static final String PREF_FAVORITES = "favoriteGoals";
 	private static final String PREF_FAVORITE_NAMES = "favoriteNames";
 	private static final String PREF_RECENT = "recentGoals";
@@ -50,6 +51,19 @@ public final class ViewPreferences
 		IEclipsePreferences prefs = node();
 		prefs.putBoolean(PREF_USE_EXTERNAL_MVN, value);
 		flush(prefs, "mvn execution mode");
+	}
+
+	/** true면 부모 POM 등에서 물려받은 플러그인까지(Effective POM), false면 pom.xml에 선언된 플러그인만 보여 준다. */
+	public static boolean effectivePom()
+	{
+		return node().getBoolean(PREF_EFFECTIVE_POM, false);
+	}
+
+	public static void setEffectivePom(boolean value)
+	{
+		IEclipsePreferences prefs = node();
+		prefs.putBoolean(PREF_EFFECTIVE_POM, value);
+		flush(prefs, "effective POM option");
 	}
 
 	/** 즐겨찾기/최근 실행 목록을 읽어 history에 채운다(최근 실행은 최대 개수까지만). */

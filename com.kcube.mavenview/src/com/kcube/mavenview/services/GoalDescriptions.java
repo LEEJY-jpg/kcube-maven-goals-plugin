@@ -30,7 +30,10 @@ public final class GoalDescriptions
 			case MODULES:
 				return Messages.find("desc.folder.modules");
 			case PLUGIN:
-				return node.getArguments().length == 2 ? node.getName() : Messages.find("desc.folder.plugins");
+				String[] args = node.getArguments();
+				if (args.length == 1)
+					return Messages.get("effective.failed", args[0]);
+				return args.length == 2 ? node.getName() : Messages.find("desc.folder.plugins");
 			case GOAL:
 				return Messages.find("desc.phase." + node.getGoal());
 			case EXECUTION:

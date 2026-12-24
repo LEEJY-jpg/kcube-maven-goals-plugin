@@ -170,6 +170,11 @@ src/com/kcube/mavenview/
 - **즐겨찾기 이름**(`GoalHistory.names`, `FavoriteDialog`): 기존 `favoriteGoals` 형식은 그대로 두고 이름만 `favoriteNames`에 "항목 TAB 이름"으로 따로 저장해 이전 버전과 호환된다.
 - **콘솔**(`BuildLog`, `BuildConsole`): 줄 종류별 스트림에 색을 주고 `IPatternMatchListener`로 컴파일 오류에 링크를 건다. 편집기는 views 쪽 일이라 뷰가 `setSourceOpener`로 등록한다. 완료 알림은 `NotificationPopup`(10초 이상, `maven.notifyWhenDone`).
 
+### 21. 모듈을 루트에서 실행 / Effective POM 표시
+- **모듈 실행**(`ModuleRun`): 루트 pom에 대한 `<phase> -pl <상대 경로> -am` 항목을 만들어 일반 실행과 같은 길(`runEntry`)로 보낸다. 그래서 최근 실행과 즐겨찾기에도 그대로 쓸 수 있다. `-pl`은 하위 모듈을 포함하지 않으므로 하위 모듈을 가진 모듈은 그 하위 모듈들도 나열한다.
+- **Effective POM**(`EffectivePom`): m2e의 `IMaven.readProject`로 읽은 플러그인을 pom.xml에 선언된 플러그인 뒤에 합친다. 파서는 `PluginSource`로만 알고 있어 단위 테스트에 m2e가 필요 없다. 실패하면 선언된 플러그인만 보여 주고 "Plugins" 노드의 인자에 이유를 남긴다. 설정을 빠르게 바꿔도 마지막 설정이 남도록 파싱은 한 번에 하나씩 하고, 설정은 잠금을 얻은 뒤 읽는다.
+- `PomRegistry.parse(File)`는 Eclipse 설정을 읽지 않는다. 단위 테스트가 OSGi 없이도 돌아야 하기 때문이다.
+
 ## 현재 Require-Bundle 의존성
 
 ```
@@ -186,6 +191,7 @@ org.eclipse.jdt.core, org.eclipse.jdt.launching (디버그 세션)
 org.eclipse.ui.console
 org.eclipse.debug.core
 org.eclipse.m2e.launching   (내장 Maven 런치, m2e.actions 패키지는 m2e 내부 API 표시(x-internal)라 향후 버전 변경 시 깨질 수 있음)
+org.eclipse.m2e.core, org.eclipse.m2e.maven.runtime (Effective POM)
 org.eclipse.m2e.core.ui     (Update Maven Project)
 ```
 

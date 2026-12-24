@@ -247,4 +247,46 @@ class MavenPomParserTest
 		assertEquals("real:one@a", execs.get(0).getName());
 		assertEquals("real:two@a", execs.get(1).getName());
 	}
+
+	@Test
+	void effectivePluginsAreMergedWithDeclaredOnesInEveryModule() throws Exception
+	{
+		File pom = write(
+			"pom.xml",
+			"""
+				<project><artifactId>x</artifactId><modules><module>m</module></modules><build><plugins>
+				  <plugin><artifactId>maven-antrun-plugin</artifactId>
+				    <executions><execution><id>js</id><goals><goal>run</goal></goals></execution></executions></plugin>
+				</plugins></build></project>""");
+		write("m/pom.xml", "<project><artifactId>m</artifactId></project>");
+		MavenGoal root = MavenPomParser.parseProject(pom, p -> List.of(
+			new MavenPomParser.EffectivePlugin(
+				"org.apache.maven.plugins",
+				"maven-antrun-plugin",
+				List.of(new MavenPomParser.Execution("js", List.of("run")), new MavenPomParser.Execution("parent", List.of("run")))),
+			new MavenPomParser.EffectivePlugin("org.foo", "foo-maven-plugin", List.of(new MavenPomParser.Execution("a", List.of("go"))))));
+
+		List<MavenGoal> plugins = child(root, "Plugins").getChildren();
+		assertEquals(
+			List.of("org.apache.maven.plugins:maven-antrun-plugin", "org.foo:foo-maven-plugin"),
+			plugins.stream().map(MavenGoal::getName).toList());
+		assertEquals(
+			List.of("antrun:run@js", "antrun:run@parent"),
+			plugins.get(0).getChildren().stream().map(MavenGoal::getName).filter(n -> n.contains("@")).toList());
+		MavenGoal module = child(root, "Modules").getChildren().get(0);
+		assertEquals("foo:go@a", child(module, "Plugins").getChildren().get(1).getChildren().get(0).getName());
+	}
+
+	@Test
+	void unreadableEffectivePomFallsBackToDeclaredPluginsAndKeepsTheReason() throws Exception
+	{
+		File pom = write(
+			"pom.xml",
+			"<project><artifactId>x</artifactId><build><plugins><plugin><artifactId>p</artifactId></plugin></plugins></build></project>");
+		MavenGoal plugins = child(MavenPomParser.parseProject(pom, p -> {
+			throw new java.io.IOException("generic", new IllegalStateException("no parent"));
+		}), "Plugins");
+		assertEquals("no parent", plugins.getArguments()[0]);
+		assertEquals(1, plugins.getChildren().size());
+	}
 }
