@@ -1,6 +1,6 @@
 # KCube Maven Goals 사용 매뉴얼
 
-Eclipse에서 Maven lifecycle과 plugin goal을 트리로 보고 바로 실행하는 플러그인입니다. 이 문서는 **1.0.9** 기준이며, 메뉴 이름은 한국어 환경의 표시를 따릅니다.
+Eclipse에서 Maven lifecycle과 plugin goal을 트리로 보고 바로 실행하는 플러그인입니다. 이 문서는 **1.0.10** 기준이며, 메뉴 이름은 한국어 환경의 표시를 따릅니다.
 
 ## 목차
 
