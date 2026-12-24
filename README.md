@@ -26,7 +26,7 @@ Eclipse Plug-in for displaying Maven lifecycle phases and plugin goals in an Ant
 - Export favorites to a file and import them in another workspace or on another PC; projects are matched by path, then by groupId:artifactId (the file contains the pom.xml paths)
 - Run a module from the root project together with the modules it depends on (`-pl <module> -am`)
 - Optionally show plugins inherited from parent POMs (effective POM, view menu)
-- Set the Maven executable, `JAVA_HOME` and default arguments in *Preferences > Maven > Maven Goals*
+- Set the Maven executable, `JAVA_HOME` (external and embedded Maven) and default arguments in *Preferences > Maven > Maven Goals*
 - Output Maven stdout/stderr to an Eclipse Console
 - Run the last goal again with Alt+Shift+F9 (macOS: Option+Shift+F9)
 - Refresh the built projects in the workspace when a build finishes (can be turned off in the preferences)

@@ -183,6 +183,15 @@ src/com/kcube/mavenview/
 - **프로파일**(`ProfileSelection`): 체크 상태는 플러그인 state 폴더의 `profiles.properties`에 pom별로 저장한다. 실행 직전에 `-P`로 붙이므로 즐겨찾기/최근 실행 항목에는 저장되지 않는다. 상위 프로젝트에서 체크한 것은 모듈에도 적용하고, 명령에 `-P`가 이미 있으면 붙이지 않는다.
 - **이어서 실행**(`ResumeHint`): 실패 로그의 `mvn <args> -rf :module` 안내를 읽는다. 첫 모듈에서 실패하면 Maven이 안내를 출력하지 않으므로, 이어서 실행한 빌드가 같은 모듈에서 또 실패하면 명령에 있던 `-rf` 값을 그대로 쓴다.
 
+### 23. 테스트 결과·단일 테스트 / 순차 실행 / 즐겨찾기 단축키·교환 / 명령 복사
+- **테스트 결과를 JUnit 뷰로 열기**: `TestReports`가 프로젝트와 하위 모듈의 `target/surefire-reports`, `target/failsafe-reports`에서 `TEST-*.xml`을 모아 파일 하나로 합치고, `TestResults`가 `JUnitCore.importTestRunSession`으로 연다. JUnit 뷰는 모르는 요소가 있으면 파일을 거부하므로 필요한 요소만 옮겨 쓴다. 이번 세션에 실행한 빌드가 있으면 그 빌드 이후의 결과만 연다. 결과가 모두 한 모듈의 것이고 그 모듈이 workspace 프로젝트일 때만 테스트를 더블클릭해 소스로 갈 수 있다(JUnit 뷰는 실행 하나에 프로젝트 하나만 연결한다). 설정(기본 꺼짐)을 켜면 테스트를 실행한 빌드가 끝날 때 자동으로 연다.
+- **편집기의 테스트 실행**(`Alt+Shift+F10`, Java 편집기 우클릭): `EditorTest`가 커서 위치의 테스트 메서드(없으면 클래스)를 찾고 `TestSelector`가 `test -Dtest=클래스#메서드`를 만든다. 등록된 멀티 모듈의 모듈이면 `ModuleRun`으로 루트에서 `-pl ... -am`과 함께 실행하고, 다른 모듈에 그 테스트가 없어도 실패하지 않게 `-Dsurefire.failIfNoSpecifiedTests=false`(Surefire 3 이전은 `-DfailIfNoTests=false`)를 붙인다.
+- **순차 실행**: 여러 프로젝트의 goal을 함께 실행하면 "순서대로 / 동시에 / 취소"를 묻는다. `BuildOrder`가 pom의 parent·dependency로 순서를 정하고 `BuildQueue`가 하나씩 실행하며, 실패하거나 Stop을 누르면 나머지는 실행하지 않는다. `dependencyManagement`와 플러그인 의존성은 순서를 정할 때 보지 않는다.
+- **즐겨찾기 번호**(`Alt+Shift+1~9`): 번호는 즐겨찾기를 추가한 순서이고, 트리와 별 메뉴에 표시된다. 우클릭의 "단축키 번호"로 자리를 옮긴다.
+- **mvn 명령 복사**: `ShellCommand`가 체크한 프로파일과 기본 인자까지 붙인 명령을 만든다. Windows에서는 cmd와 PowerShell 양쪽에서 쓸 수 있게 따옴표를 붙인다.
+- **즐겨찾기 내보내기/가져오기**(뷰 메뉴): `FavoritesFile`. TAB으로 구분한 UTF-8 텍스트이고, 가져올 때 pom 경로 → 등록된 프로젝트의 `groupId:artifactId` 순으로 찾는다. 파일에 pom.xml의 절대 경로가 들어간다.
+- **내장 Maven에도 `JAVA_HOME` 적용**: 런치는 Installed JREs에 있는 JRE만 쓸 수 있으므로, `EmbeddedJre`가 같은 폴더의 JRE를 찾고 없으면 `Maven Goals (폴더 이름)`으로 등록한다.
+
 ## 현재 Require-Bundle 의존성
 
 ```
@@ -193,9 +202,11 @@ org.eclipse.jface
 org.eclipse.ui.ide
 org.eclipse.ui.workbench.texteditor (편집기 줄 이동)
 org.eclipse.text
+org.eclipse.jface.text       (편집기의 커서 위치)
 org.eclipse.core.filesystem
 org.eclipse.jface.notifications (빌드 완료 알림)
-org.eclipse.jdt.core, org.eclipse.jdt.launching (디버그 세션)
+org.eclipse.jdt.core, org.eclipse.jdt.launching (디버그 세션, 편집기의 테스트 찾기, 내장 Maven의 JRE)
+org.eclipse.jdt.junit.core  (JUnit 뷰로 테스트 결과 열기)
 org.eclipse.ui.console
 org.eclipse.debug.core
 org.eclipse.m2e.launching   (내장 Maven 런치, m2e.actions 패키지는 m2e 내부 API 표시(x-internal)라 향후 버전 변경 시 깨질 수 있음)
