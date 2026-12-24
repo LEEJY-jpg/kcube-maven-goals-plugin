@@ -1,15 +1,23 @@
 package com.kcube.mavenview.services;
 
+import java.io.File;
+import java.io.IOException;
+
 import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.preferences.IEclipsePreferences;
 import org.eclipse.core.runtime.preferences.InstanceScope;
+import org.osgi.framework.FrameworkUtil;
 
-/** 뷰 설정(실행 방식, 즐겨찾기/최근 실행, 마지막 실행 옵션)을 workspace preference에 저장/복원한다. */
+/** 뷰 설정을 workspace별로 저장/복원한다. 실행 방식과 실행 옵션은 preference에, 즐겨찾기/최근 실행은 {@link HistoryStore} 파일에 둔다. */
 public final class ViewPreferences
 {
 	private static final String PREFS_NODE = "com.kcube.mavenview";
 	private static final String PREF_USE_EXTERNAL_MVN = "useExternalMvn";
 	private static final String PREF_EFFECTIVE_POM = "effectivePom";
+	/** 즐겨찾기/최근 실행을 저장하는 파일 이름. */
+	private static final String HISTORY_FILE = "history.properties";
+	/** 예전 버전이 즐겨찾기/최근 실행을 저장하던 preference 키(이전용). */
 	private static final String PREF_FAVORITES = "favoriteGoals";
 	private static final String PREF_FAVORITE_NAMES = "favoriteNames";
 	private static final String PREF_RECENT = "recentGoals";
@@ -66,21 +74,65 @@ public final class ViewPreferences
 		flush(prefs, "effective POM option");
 	}
 
-	/** 즐겨찾기/최근 실행 목록을 읽어 history에 채운다(최근 실행은 최대 개수까지만). */
-	public static void loadHistory(GoalHistory history)
+	/** 이 workspace 전용 즐겨찾기/최근 실행 파일(플러그인 state 폴더). */
+	private static HistoryStore historyStore()
 	{
-		IEclipsePreferences prefs = node();
-		history.load(prefs.get(PREF_FAVORITES, ""), prefs.get(PREF_RECENT, ""));
-		history.loadNames(prefs.get(PREF_FAVORITE_NAMES, ""));
+		return new HistoryStore(Platform.getStateLocation(FrameworkUtil.getBundle(ViewPreferences.class))
+			.append(HISTORY_FILE)
+			.toFile()
+			.toPath());
 	}
 
-	public static void saveHistory(GoalHistory history)
+	/** 이 workspace의 즐겨찾기/최근 실행 목록을 읽어 history에 채운다. 예전 버전이 preference에 저장한 목록은 처음 한 번 옮겨 온다. */
+	public static void loadHistory(GoalHistory history)
+	{
+		try
+		{
+			HistoryStore store = historyStore();
+			if (store.exists())
+				store.load(history);
+			else
+				migrateHistory(history, store);
+		}
+		catch (Exception e)
+		{
+			PluginLog.log(IStatus.WARNING, "Failed to load favorites/recent goals", e);
+		}
+	}
+
+	/**
+	 * 예전 preference 값을 전용 파일로 옮긴다. 설정 복사로 딸려 온 다른 workspace의 항목은 버린다. 옮긴 값은 preference에서 지워 이후 만드는
+	 * workspace로 다시 복사되지 않게 한다.
+	 */
+	private static void migrateHistory(GoalHistory history, HistoryStore store) throws IOException
 	{
 		IEclipsePreferences prefs = node();
-		prefs.put(PREF_FAVORITES, history.serializeFavorites());
-		prefs.put(PREF_FAVORITE_NAMES, history.serializeNames());
-		prefs.put(PREF_RECENT, history.serializeRecents());
-		flush(prefs, "favorites/recent goals");
+		String favorites = prefs.get(PREF_FAVORITES, "");
+		String recents = prefs.get(PREF_RECENT, "");
+		history.load(favorites, recents);
+		history.loadNames(prefs.get(PREF_FAVORITE_NAMES, ""));
+		if (favorites.isEmpty() && recents.isEmpty())
+			return;
+		File workspace = Platform.getLocation().toFile();
+		history.prune(pom -> !HistoryStore.inOtherWorkspace(pom, workspace));
+		store.save(history);
+		prefs.remove(PREF_FAVORITES);
+		prefs.remove(PREF_FAVORITE_NAMES);
+		prefs.remove(PREF_RECENT);
+		flush(prefs, "favorites/recent goals migration");
+	}
+
+	/** 즐겨찾기/최근 실행 목록을 이 workspace 전용 파일에 저장한다. */
+	public static void saveHistory(GoalHistory history)
+	{
+		try
+		{
+			historyStore().save(history);
+		}
+		catch (Exception e)
+		{
+			PluginLog.log(IStatus.WARNING, "Failed to persist favorites/recent goals", e);
+		}
 	}
 
 	/** 마지막으로 사용한 실행 옵션. */

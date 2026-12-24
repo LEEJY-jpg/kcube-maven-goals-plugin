@@ -107,7 +107,7 @@ src/com/kcube/mavenview/
 - 트리 우클릭 → `Add to Favorites` / `Remove from Favorites`. 즐겨찾기 노드는 `★` 접두사로 표시.
 - 툴바 별(★) 버튼: 누르면 즐겨찾기/최근 실행 메뉴가 바로 열린다(메뉴 맨 위에서 선택한 goal을 즐겨찾기에 추가/해제). 선택한 goal이 즐겨찾기면 채워진 별, 아니면 빈 별 아이콘.
 - 툴바 드롭다운(Favorites / Recent): 즐겨찾기와 최근 실행 10개를 보여주고, 선택하면 바로 실행. `Clear Recent`로 최근 목록 삭제.
-- 목록은 workspace preference(`favoriteGoals`, `recentGoals`)에 `pom경로<TAB>goal` 형태로 저장.
+- 목록은 workspace마다 `.metadata/.plugins/com.kcube.mavenview/history.properties`에 `pom경로<TAB>goal` 형태로 저장(`HistoryStore`). preference에 두면 Switch Workspace의 Copy Settings로 다른 workspace에 복사되기 때문. 예전 preference 값(`favoriteGoals`, `favoriteNames`, `recentGoals`)은 첫 실행 때 옮기며, 다른 workspace 폴더 안의 pom 항목은 버린다.
 - 뷰 상태(펼침 노드, 검색어)는 `saveState`/`init`의 `IMemento`로 저장·복원 (워크벤치 종료/뷰 닫기 시점).
 
 ### 11. 멀티 모듈 / 실행 옵션 / 단위 테스트
@@ -150,7 +150,7 @@ src/com/kcube/mavenview/
 - `SelectionTracker`(views): 다른 파트의 선택 추적(Add from Selection용).
 - `PomDropSupport`(views): Finder/Project Explorer 드래그 앤 드롭 설정.
 - `PomRegistryStore`(services): 등록 pom 목록의 preference 저장/복원.
-- `ViewPreferences`(services): 실행 방식, 즐겨찾기/최근 실행, 마지막 실행 옵션의 preference 저장/복원. `PluginLog`(services): Error Log 기록.
+- `ViewPreferences`(services): 실행 방식, 마지막 실행 옵션의 preference 저장/복원과 즐겨찾기/최근 실행(`HistoryStore` 파일) 저장/복원. `PluginLog`(services): Error Log 기록.
 - `ViewToolbar`(views): 툴바 버튼/체크박스 정의(동작은 `Handler`로 뷰에 위임). `MavenProjectUpdater`: Update Maven Project. `PomAdder`: Add POM File / Add from Selection 대화상자 흐름.
 - 결과적으로 `MavenGoalsView`는 약 1,040줄(트리 구성, 필터, 실행, 즐겨찾기 메뉴 중심).
 
