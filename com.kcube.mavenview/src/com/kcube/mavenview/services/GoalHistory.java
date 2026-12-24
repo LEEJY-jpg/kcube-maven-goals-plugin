@@ -112,6 +112,29 @@ public final class GoalHistory
 			names.put(entry, clean);
 	}
 
+	/** number번(1부터) 즐겨찾기. 그 번호가 없으면 null. */
+	public String favorite(int number)
+	{
+		return number < 1 || number > favorites.size() ? null : new ArrayList<>(favorites).get(number - 1);
+	}
+
+	/** 즐겨찾기의 번호(1부터). 즐겨찾기가 아니면 0. */
+	public int numberOf(String entry)
+	{
+		return new ArrayList<>(favorites).indexOf(entry) + 1;
+	}
+
+	/** 즐겨찾기를 number번(1부터) 자리로 옮긴다. 그 사이의 즐겨찾기는 한 칸씩 밀린다. */
+	public void moveFavorite(String entry, int number)
+	{
+		List<String> order = new ArrayList<>(favorites);
+		if (!order.remove(entry))
+			return;
+		order.add(Math.max(0, Math.min(number - 1, order.size())), entry);
+		favorites.clear();
+		favorites.addAll(order);
+	}
+
 	/** 최근 실행 맨 앞에 추가한다. 중복은 하나로 합치고 {@value #MAX_RECENT}개를 넘는 오래된 항목은 버린다. */
 	public void addRecent(String entry)
 	{

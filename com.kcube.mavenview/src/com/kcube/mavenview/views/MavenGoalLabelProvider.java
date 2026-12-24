@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 import java.util.function.UnaryOperator;
 
 import org.eclipse.jface.resource.JFaceResources;
@@ -17,6 +18,7 @@ import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Font;
 
 import com.kcube.mavenview.Messages;
+import com.kcube.mavenview.handlers.FavoriteNumbers;
 import com.kcube.mavenview.model.MavenGoal;
 import com.kcube.mavenview.services.BuildLog;
 import com.kcube.mavenview.services.BuildStatus;
@@ -49,6 +51,9 @@ final class MavenGoalLabelProvider extends StyledCellLabelProvider
 	/** 즐겨찾기 항목에 사용자가 붙인 이름을 찾는 함수. 이름이 없으면 null을 돌려준다. */
 	private final UnaryOperator<String> favoriteName;
 
+	/** 즐겨찾기 항목의 번호(1부터)를 찾는 함수. */
+	private final ToIntFunction<String> favoriteNumber;
+
 	/** 노드에 표시할 빌드를 찾는 함수. 실행한 적이 없으면 null을 돌려준다. */
 	private final Function<Object, BuildStatus.Run> build;
 
@@ -59,6 +64,7 @@ final class MavenGoalLabelProvider extends StyledCellLabelProvider
 	 * @param favorite 노드가 즐겨찾기인지 알려주는 함수
 	 * @param projectLabel 즐겨찾기 그룹(pom 경로)의 표시 이름을 만드는 함수
 	 * @param favoriteName 즐겨찾기 항목에 붙인 이름을 찾는 함수(없으면 null)
+	 * @param favoriteNumber 즐겨찾기 항목의 번호(1부터)를 찾는 함수
 	 * @param build 노드에 표시할 빌드를 찾는 함수(없으면 null)
 	 * @param profiles 체크한 프로파일
 	 */
@@ -66,12 +72,14 @@ final class MavenGoalLabelProvider extends StyledCellLabelProvider
 		Predicate<MavenGoal> favorite,
 		UnaryOperator<String> projectLabel,
 		UnaryOperator<String> favoriteName,
+		ToIntFunction<String> favoriteNumber,
 		Function<Object, BuildStatus.Run> build,
 		ProfileSelection profiles)
 	{
 		this.favorite = favorite;
 		this.projectLabel = projectLabel;
 		this.favoriteName = favoriteName;
+		this.favoriteNumber = favoriteNumber;
 		this.build = build;
 		this.profiles = profiles;
 	}
@@ -89,6 +97,8 @@ final class MavenGoalLabelProvider extends StyledCellLabelProvider
 			if (!active.isEmpty())
 				append(text, styles, "[" + String.join(", ", active) + "]", GRAY);
 		}
+		if (element instanceof FavoriteNode f && favoriteNumber.applyAsInt(f.entry()) <= FavoriteNumbers.MAX)
+			append(text, styles, "[" + favoriteNumber.applyAsInt(f.entry()) + "]", GRAY);
 		BuildStatus.Run run = build.apply(element);
 		if (run != null)
 			append(text, styles, statusText(run), colorOf(run.state()));

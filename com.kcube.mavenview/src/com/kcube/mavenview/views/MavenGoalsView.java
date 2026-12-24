@@ -53,6 +53,7 @@ import org.eclipse.ui.menus.CommandContributionItemParameter;
 import org.eclipse.ui.part.ViewPart;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
 
+import com.kcube.mavenview.handlers.FavoriteNumbers;
 import com.kcube.mavenview.model.MavenGoal;
 import com.kcube.mavenview.Messages;
 import com.kcube.mavenview.services.BuildConsole;
@@ -344,7 +345,7 @@ public final class MavenGoalsView extends ViewPart
 			}
 		});
 		profiles = ViewPreferences.loadProfiles();
-		viewer.setLabelProvider(new MavenGoalLabelProvider(this::isFavorite, this::projectLabel, history::nameOf, this::buildOf, profiles));
+		viewer.setLabelProvider(new MavenGoalLabelProvider(this::isFavorite, this::projectLabel, history::nameOf, history::numberOf, this::buildOf, profiles));
 		BuildStatus.addListener(buildListener);
 		ColumnViewerToolTipSupport.enableFor(viewer);
 		viewer.addDoubleClickListener(e -> {
@@ -1139,6 +1140,50 @@ public final class MavenGoalsView extends ViewPart
 		runEntry(history.recents().get(0));
 	}
 
+	/** number번(1부터) 즐겨찾기를 실행한다(단축키용). 그 번호의 즐겨찾기가 없으면 안내한다. */
+	public void runFavorite(int number)
+	{
+		if (!stateRestored)
+		{
+			whenLoaded.add(() -> runFavorite(number));
+			return;
+		}
+		pruneMissingPoms();
+		String entry = history.favorite(number);
+		if (entry != null)
+			runEntry(entry);
+		else
+			MessageDialog.openInformation(
+				viewer.getControl().getShell(),
+				Messages.get("runFavorite.none.title"),
+				Messages.get("runFavorite.none.message", number));
+	}
+
+	/** 즐겨찾기의 단축키 번호(1~9)를 바꾸는 하위 메뉴. 고른 자리로 옮기고 나머지는 밀린다. */
+	private IMenuManager shortcutMenu(String entry)
+	{
+		MenuManager menu = new MenuManager(Messages.get("favorites.shortcut"));
+		for (int i = 1; i <= Math.min(FavoriteNumbers.MAX, history.favorites().size()); i++)
+		{
+			int number = i;
+			Action item = new Action(String.valueOf(number), Action.AS_RADIO_BUTTON)
+			{
+				@Override
+				public void run()
+				{
+					if (!isChecked())
+						return;
+					history.moveFavorite(entry, number);
+					saveGoalLists();
+					viewer.refresh();
+				}
+			};
+			item.setChecked(history.numberOf(entry) == number);
+			menu.add(item);
+		}
+		return menu;
+	}
+
 	/**
 	 * 편집기의 커서 위치에 있는 테스트를 실행한다. 등록된 멀티 모듈 프로젝트의 모듈이면, 형제 모듈을 install 해 두지 않아도 되도록 루트에서 의존 모듈과 함께
 	 * 실행한다.
@@ -1242,6 +1287,7 @@ public final class MavenGoalsView extends ViewPart
 				addTestResultsAction(m, registry.fileOf(GoalHistory.pomOf(favorite.entry())), buildOf(favorite), false);
 				m.add(new Separator());
 				m.add(action(Messages.get("favorites.edit"), () -> editFavorite(favorite.entry(), favorite.entry())));
+				m.add(shortcutMenu(favorite.entry()));
 				m.add(removeFavoriteAction(favorite));
 				return;
 			}
@@ -1466,7 +1512,8 @@ public final class MavenGoalsView extends ViewPart
 		}
 		for (String e : history.favorites())
 		{
-			manager.add(new Action(menuText("\u2605 " + entryLabel(e)))
+			int number = history.numberOf(e);
+			manager.add(new Action(menuText("\u2605 " + (number <= FavoriteNumbers.MAX ? number + "  " : "") + entryLabel(e)))
 			{
 				@Override
 				public void run()

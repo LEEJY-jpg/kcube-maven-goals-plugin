@@ -167,4 +167,23 @@ class GoalHistoryTest
 		loaded.toggleFavorite(e("/real/p", "clean"));
 		assertEquals("", loaded.serializeNames());
 	}
+
+	@Test
+	void numbersAndMovesFavorites()
+	{
+		GoalHistory history = new GoalHistory();
+		List.of("p\ta", "p\tb", "p\tc").forEach(history::toggleFavorite);
+		history.putFavorite("p\tc", "p\tc", "name");
+		assertEquals("p\tb", history.favorite(2));
+		assertEquals(null, history.favorite(0));
+		assertEquals(null, history.favorite(4));
+		assertEquals(0, history.numberOf("p\tx"));
+
+		history.moveFavorite("p\tc", 1);
+		history.moveFavorite("p\tx", 1);
+		assertEquals(List.of("p\tc", "p\ta", "p\tb"), List.copyOf(history.favorites()));
+		assertEquals("name", history.nameOf("p\tc"));
+		history.moveFavorite("p\tc", 9);
+		assertEquals(3, history.numberOf("p\tc"));
+	}
 }
